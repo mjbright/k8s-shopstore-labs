@@ -1,0 +1,18 @@
+# Stretch S1: this Pod asks for more than the LimitRange "max" -> rejected at admission.
+#   kubectl apply -f stretch-solution/pod-too-big.yaml
+#   Error from server (Forbidden): ... maximum memory usage per Container is 512Mi, but limit is 1Gi
+apiVersion: v1
+kind: Pod
+metadata:
+  name: too-big
+  namespace: shopstore
+spec:
+  containers:
+  - name: app
+    image: python:3.13-slim
+    command: ["sleep", "infinity"]
+    resources:
+      requests:
+        memory: 256Mi
+      limits:
+        memory: 1Gi

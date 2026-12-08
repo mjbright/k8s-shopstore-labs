@@ -1,0 +1,15 @@
+# Stretch S4: quota on compute resources too. Once a quota covers requests/limits, EVERY
+# new Pod in the Namespace must declare them... which the LimitRange does for us by default.
+# Try deleting the LimitRange, then creating a Pod without resources: what happens?
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shopstore-quota
+  namespace: shopstore
+spec:
+  hard:
+    pods: "40"
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "4"
+    limits.memory: 4Gi

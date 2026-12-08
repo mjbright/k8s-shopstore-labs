@@ -1,0 +1,61 @@
+# Stretch S3: restore a backup made by cronjob-backup.yaml - a "maintenance" Job.
+# The application must NOT be running while its database file is replaced:
+#   kubectl -n shopstore scale deploy shopstore --replicas=0
+#   sudo ls /opt/shopstore/backups                     # choose a file, set it in BACKUP_FILE below
+#   kubectl apply -f stretch-solution/job-restore.yaml
+#   kubectl -n shopstore wait --for=condition=complete job/shopstore-restore --timeout=60s
+#   kubectl -n shopstore logs job/shopstore-restore
+#   kubectl -n shopstore scale deploy shopstore --replicas=1
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shopstore-restore
+  namespace: shopstore
+  labels:
+    app: shopstore-restore
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: shopstore-restore
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: restore
+        image: python:3.13-slim
+        env:
+        - name: BACKUP_FILE
+          value: "CHANGE-ME.sql"          # e.g. shopstore-20261206-103000.sql
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -e
+          test -f "/backups/$BACKUP_FILE" || { echo "no such backup: $BACKUP_FILE"; ls /backups; exit 1; }
+          if [ -f /data/shopstore.db ]; then mv -v /data/shopstore.db "/data/shopstore.db.before-restore-$(date +%s)"; fi
+          python3 /app/db_tool.py --db /data/shopstore.db load "/backups/$BACKUP_FILE"
+          python3 /app/db_tool.py --db /data/shopstore.db stats
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+        - name: backups
+          mountPath: /backups
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: Directory
+      - name: backups
+        hostPath:
+          path: /opt/shopstore/backups
+          type: Directory

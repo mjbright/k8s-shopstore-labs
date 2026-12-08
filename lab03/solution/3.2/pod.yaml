@@ -1,0 +1,35 @@
+# A single, "naked" Pod running the ShopStore monolith.
+# - the image is an UNMODIFIED public Python image
+# - the application code comes from the ConfigMap "shopstore-app", mounted at /app
+# - the SQLite database is written to /data/shopstore.db INSIDE the container filesystem
+#   => it disappears together with the Pod
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore          # <- the Service selects Pods with this label
+spec:
+  containers:
+  - name: shopstore
+    image: python:3.13-slim
+    command: ["python3", "/app/shopstore.py"]
+    env:
+    - name: PORT            # port the application listens on INSIDE the Pod
+      value: "8080"
+    - name: DB_PATH
+      value: /data/shopstore.db
+    - name: PYTHONUNBUFFERED
+      value: "1"
+    ports:
+    - name: http
+      containerPort: 8080
+    volumeMounts:
+    - name: app-code
+      mountPath: /app
+      readOnly: true
+  volumes:
+  - name: app-code
+    configMap:
+      name: shopstore-app

@@ -1,0 +1,73 @@
+# Lab 3 - Stretch goals S1 + S2
+#  S1: readiness & liveness probes (the app exposes /readyz and /healthz)
+#  S2: re-brand the shop through environment variables only (no code change)
+# Apply with:  kubectl apply -f stretch-solution/deployment-probes-branding.yaml
+# and watch a NEW Pod being created (any change to spec.template = new Pod).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: SHOP_NAME                 # S2
+          value: "Kube Couture"
+        - name: BANNER_COLOR              # S2
+          value: "#8e44ad"
+        - name: APP_VERSION               # S2
+          value: "1.1-purple"
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:                   # S1: "may I receive traffic?" -> Service endpoints
+          httpGet:
+            path: /readyz
+            port: http
+          initialDelaySeconds: 2
+          periodSeconds: 5
+        livenessProbe:                    # S1: "are you still alive?" -> container restart
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

@@ -1,0 +1,62 @@
+# ShopStore as a Deployment, tuned so that a rolling update is SLOW enough to watch and pause:
+#  - 4 replicas
+#  - maxSurge 1 / maxUnavailable 0: one new Pod at a time, never below 4 available Pods
+#  - minReadySeconds 15: a new Pod must stay Ready 15s before it counts as "available"
+#  - a readinessProbe, so "Ready" really means "serving"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore-deploy
+  labels:
+    app: shopstore
+  annotations:
+    kubernetes.io/change-cause: "Initial ShopStore Deployment"
+spec:
+  replicas: 4
+  revisionHistoryLimit: 5
+  minReadySeconds: 15
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 3
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        emptyDir: {}

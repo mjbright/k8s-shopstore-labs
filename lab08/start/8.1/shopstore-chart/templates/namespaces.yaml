@@ -1,0 +1,17 @@
+{{- if .Values.createNamespaces }}
+{{- $tiers := dict "frontend" (include "shopstore.ns.frontend" .) "backend" (include "shopstore.ns.backend" .) "database" (include "shopstore.ns.database" .) }}
+{{- range $tier, $ns := $tiers }}
+{{- if ne $ns $.Release.Namespace }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "shopstore.labels" $ | nindent 4 }}
+    app: shopstore
+    # NOT "tier": the Kustomize overlay of Lab 8.2 selects namespaced objects by their tier label
+    namespace-of-tier: {{ $tier }}
+{{- end }}
+{{- end }}
+{{- end }}

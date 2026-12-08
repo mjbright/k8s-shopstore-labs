@@ -1,0 +1,19 @@
+# Internal (ClusterIP) Service: the backend is only reachable from inside the cluster,
+# as http://shopstore-be.shopstore-be.svc.cluster.local:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-be
+  namespace: shopstore-be
+  labels:
+    app: shopstore
+    tier: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: shopstore
+    tier: backend
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http

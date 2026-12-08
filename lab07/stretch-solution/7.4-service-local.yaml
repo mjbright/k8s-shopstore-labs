@@ -1,0 +1,18 @@
+# Stretch 7.4-S2: externalTrafficPolicy: Local - a NodePort only forwards to Pods on the
+# Node that received the request (no extra hop, client source IP preserved).
+# curl <cp-ip>:31074 and <worker-ip>:31074 several times: each Node always answers with its own Pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nodechecks
+  namespace: shopstore-ds
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: nodechecks-ds
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 31074

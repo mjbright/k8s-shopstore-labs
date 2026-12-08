@@ -1,0 +1,39 @@
+# HorizontalPodAutoscaler for the frontend:
+# keep the AVERAGE CPU usage of the Pods around 50% of their CPU REQUEST (50m -> 25m each),
+# with 2 to 8 replicas.
+# desiredReplicas = ceil( currentReplicas * currentUtilization / targetUtilization )
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shopstore-fe
+  namespace: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend
+spec:
+  scaleTargetRef:                 # what to scale: anything with a /scale sub-resource (Lab 5!)
+    apiVersion: apps/v1
+    kind: Deployment
+    name: shopstore-fe
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50
+  behavior:                       # optional tuning - defaults: scale up fast, scale down after 5 min
+    scaleDown:
+      stabilizationWindowSeconds: 60     # shortened for the lab (default 300)
+      policies:
+      - type: Pods
+        value: 2
+        periodSeconds: 30
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+      - type: Percent
+        value: 100                       # at most double the number of Pods...
+        periodSeconds: 15                # ...every 15 s

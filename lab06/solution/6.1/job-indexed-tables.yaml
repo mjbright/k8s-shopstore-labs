@@ -1,0 +1,57 @@
+# Indexed Job: 5 completions, index i dumps ONE table:
+#   0=users 1=products 2=cart_items 3=orders 4=invoices  <- does not exist: db_tool exits with code 2
+#
+# - completionMode: Indexed   -> each Pod gets a stable index in $JOB_COMPLETION_INDEX
+#                                 (also in the annotation batch.kubernetes.io/job-completion-index)
+# - backoffLimitPerIndex: 1   -> each index may be retried once, independently of the others
+# - maxFailedIndexes: 2       -> the Job carries on while <= 2 indexes have failed
+# Result: indexes 0-3 succeed, index 4 fails twice -> Job status: completedIndexes "0-3",
+#         failedIndexes "4", condition Failed / reason FailedIndexes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shopstore-tables
+  namespace: shopstore
+  labels:
+    app: shopstore-tables
+spec:
+  completionMode: Indexed
+  completions: 5
+  parallelism: 2
+  backoffLimitPerIndex: 1
+  maxFailedIndexes: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: shopstore-tables
+    spec:
+      restartPolicy: Never         # required by backoffLimitPerIndex
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: table
+        image: python:3.13-slim
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -- users products cart_items orders invoices
+          shift "$JOB_COMPLETION_INDEX"
+          echo "Pod $HOSTNAME: index $JOB_COMPLETION_INDEX -> table '$1'"
+          sleep 5                    # slow things down a little, so you can watch them
+          exec python3 /app/db_tool.py --db /data/shopstore.db table "$1"
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: Directory

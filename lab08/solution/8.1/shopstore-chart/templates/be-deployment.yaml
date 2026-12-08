@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-be
+  namespace: {{ include "shopstore.ns.backend" . }}
+  labels:
+    {{- include "shopstore.labels" . | nindent 4 }}
+    app: shopstore
+    tier: backend
+spec:
+  replicas: {{ .Values.backend.replicas }}
+  selector:
+    matchLabels:
+      app: shopstore
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: shopstore
+        tier: backend
+      annotations:
+        # a change of the code => a new checksum => a new Pod template => a rolling update
+        checksum/code: {{ .Files.Get "files/backend.py" | sha256sum }}
+    spec:
+      initContainers:
+      - name: install-deps
+        image: {{ .Values.images.python }}
+        command: ["pip", "install", "--no-cache-dir", "--target", "/deps", {{ .Values.backend.pymongo | quote }}]
+        volumeMounts:
+        - name: deps
+          mountPath: /deps
+      containers:
+      - name: backend
+        image: {{ .Values.images.python }}
+        command: ["python3", "/app/backend.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONPATH
+          value: /deps
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: APP_VERSION
+          value: {{ .Chart.AppVersion | quote }}
+        - name: MONGO_URI
+          value: {{ include "shopstore.mongoUri" . | quote }}
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          {{- toYaml .Values.backend.resources | nindent 10 }}
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: deps
+          mountPath: /deps
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-backend
+      - name: deps
+        emptyDir: {}

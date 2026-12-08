@@ -1,0 +1,59 @@
+# Stretch S3: QoS classes. requests == limits for every resource of every container
+# => QoS class "Guaranteed" (last to be evicted under Node memory pressure).
+#   kubectl -n shopstore get pods -o custom-columns=NAME:.metadata.name,QOS:.status.qosClass
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 200m
+            memory: 96Mi
+          limits:
+            cpu: 200m
+            memory: 96Mi
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

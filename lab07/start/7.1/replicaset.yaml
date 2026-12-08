@@ -1,0 +1,48 @@
+# Lab 7.1 - STARTING POINT
+# Convert the Deployment of Lab 3 into a ReplicaSet in Namespace shopstore-rs:
+#   kind: ReplicaSet, 3 replicas, NO hostPath (use an emptyDir for /data) and NO nodeSelector.
+# TODOs below. Reference: kubectl explain replicaset.spec
+apiVersion: apps/v1
+kind: # TODO
+metadata:
+  name: shopstore
+  namespace: # TODO
+  labels:
+    app: shopstore
+spec:
+  replicas: # TODO
+  # TODO: Does a ReplicaSet accept a "strategy" field? Try it and read the error.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        # TODO: an emptyDir volume

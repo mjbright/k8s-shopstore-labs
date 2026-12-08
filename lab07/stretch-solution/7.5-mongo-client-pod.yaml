@@ -1,0 +1,19 @@
+# Stretch 7.5-S2: a throw-away MongoDB shell to explore the data and the replica set:
+#   kubectl apply -f stretch-solution/7.5-mongo-client-pod.yaml
+#   kubectl -n shopstore-db exec -it mongo-client -- mongosh \
+#     "mongodb://mongo-0.mongo,mongo-1.mongo,mongo-2.mongo/shopstore?replicaSet=rs0"
+#   > rs.status().members.map(m => m.name + " " + m.stateStr)
+#   > db.orders.find().pretty()
+#   > db.products.find({stock: {$lt: 3}}, {name: 1, stock: 1})
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mongo-client
+  namespace: shopstore-db
+  labels:
+    app: mongo-client
+spec:
+  containers:
+  - name: mongosh
+    image: mongo:8.0
+    command: ["sleep", "infinity"]

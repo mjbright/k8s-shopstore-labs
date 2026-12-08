@@ -1,0 +1,11 @@
+# Lab 4.3 - STARTING POINT: limit the number of Pods in the Namespace to 3.
+# Reference: kubectl explain resourcequota.spec.hard
+#            kubectl create quota --help
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shopstore-quota
+  namespace: shopstore
+spec:
+  hard:
+    # TODO

@@ -1,0 +1,65 @@
+# Web tier: renders HTML, calls the backend. Stateless, standard library only, 2 replicas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-fe
+  namespace: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shopstore
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: shopstore
+        tier: frontend
+    spec:
+      containers:
+      - name: frontend
+        image: python:3.13-slim
+        command: ["python3", "/app/frontend.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: BACKEND_URL
+          value: "http://shopstore-be.shopstore-be.svc.cluster.local:8080"
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 50m               # the HPA of Lab 8 computes CPU % relative to this request
+            memory: 32Mi
+          limits:
+            cpu: 500m
+            memory: 128Mi
+        readinessProbe:
+          httpGet:
+            # /healthz, not /readyz (= "can I reach the backend?"): if the backend is down we
+            # still want the frontend to answer with an error page, rather than having ALL
+            # frontend Pods removed from the Service (a "cascading" failure). Try both!
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz         # = "is my process alive?" (does NOT depend on the backend)
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-frontend

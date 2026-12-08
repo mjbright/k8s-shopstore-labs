@@ -1,0 +1,53 @@
+# CronJob: dump the database statistics + orders every minute.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: shopstore-dump-cron
+  namespace: shopstore
+  labels:
+    app: shopstore-dump-cron
+spec:
+  schedule: "* * * * *"            # min hour day-of-month month day-of-week -> every minute
+  concurrencyPolicy: Forbid        # never start a new Job while the previous one still runs
+  startingDeadlineSeconds: 30      # if a run is missed by more than 30s, skip it
+  successfulJobsHistoryLimit: 3    # keep the last 3 successful Jobs (and their Pods/logs)
+  failedJobsHistoryLimit: 1
+  jobTemplate:                     # <- a Job spec, exactly as in 6.1
+    metadata:
+      labels:
+        app: shopstore-dump-cron
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 50    # must finish before the next run
+      template:
+        metadata:
+          labels:
+            app: shopstore-dump-cron
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            shopstore-data: "true"
+          containers:
+          - name: dump
+            image: python:3.13-slim
+            command: ["sh", "-c"]
+            args:
+            - |
+              echo "=== ShopStore dump at $(date -u +%FT%TZ) by $HOSTNAME"
+              python3 /app/db_tool.py --db /data/shopstore.db stats
+              python3 /app/db_tool.py --db /data/shopstore.db table orders
+            volumeMounts:
+            - name: app-code
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+              readOnly: true
+          volumes:
+          - name: app-code
+            configMap:
+              name: shopstore-app
+          - name: data
+            hostPath:
+              path: /opt/shopstore/data
+              type: Directory

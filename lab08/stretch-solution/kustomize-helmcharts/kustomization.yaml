@@ -1,0 +1,17 @@
+# Stretch 8.2-S2: let Kustomize run Helm itself (no pre-rendered base file).
+# Needs the standalone kustomize binary and helm in the PATH:
+#   kustomize build --enable-helm stretch-solution/kustomize-helmcharts | less
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+helmGlobals:
+  chartHome: ../../solution/8.1        # directory CONTAINING the chart directory
+helmCharts:
+- name: shopstore-chart               # = directory name under chartHome
+  releaseName: shopstore
+  namespace: default
+  includeCRDs: false
+  valuesInline:
+    namespaces:
+      frontend: shopstore-fe
+    frontend:
+      replicas: 3

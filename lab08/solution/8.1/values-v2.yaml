@@ -1,0 +1,8 @@
+# Lab 8.1 - values for the upgrade exercise:
+#   helm upgrade shopstore shopstore-0.2.0.tgz -n shopstore-fe -f values-v2.yaml
+frontend:
+  replicas: 3
+  shopName: "ShopStore - Winter Sale"
+  bannerColor: "#c0392b"
+backend:
+  replicas: 3

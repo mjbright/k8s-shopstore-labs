@@ -1,0 +1,40 @@
+# One-shot Job: print a human readable dump of the ShopStore database.
+# The output goes to the Pod's stdout -> read it with `kubectl logs job/shopstore-dump`.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shopstore-dump
+  namespace: shopstore
+  labels:
+    app: shopstore-dump
+spec:
+  backoffLimit: 2                  # retry a failed Pod at most 2 times (default 6)
+  activeDeadlineSeconds: 120       # the whole Job fails if it runs longer than this
+  ttlSecondsAfterFinished: 3600    # the Job (and its Pods + logs!) are deleted 1h after finishing
+  template:
+    metadata:
+      labels:
+        app: shopstore-dump        # NOT app=shopstore: the Service must not select this Pod
+    spec:
+      restartPolicy: Never         # Jobs only accept Never or OnFailure
+      nodeSelector:
+        shopstore-data: "true"     # the database is on THIS Node's disk (hostPath)
+      containers:
+      - name: dump
+        image: python:3.13-slim
+        command: ["python3", "/app/db_tool.py", "--db", "/data/shopstore.db", "dump"]
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+          readOnly: true           # a dump only needs to read
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: Directory          # fail (instead of creating an empty dir) if it does not exist

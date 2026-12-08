@@ -1,0 +1,18 @@
+# Lab 8.3 - STARTING POINT
+# You can also create a basic HPA imperatively and look at what it generates:
+#   kubectl -n shopstore-fe autoscale deploy shopstore-fe --min=2 --max=8 --cpu-percent=50 \
+#           --dry-run=client -o yaml
+# Reference: kubectl explain hpa.spec --api-version=autoscaling/v2
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shopstore-fe
+  namespace: shopstore-fe
+spec:
+  scaleTargetRef:
+    # TODO: the shopstore-fe Deployment
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+  # TODO: CPU, average utilization 50%
+  # TODO (optional): a "behavior" section to scale down after 60s instead of 5 minutes

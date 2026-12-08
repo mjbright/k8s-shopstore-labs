@@ -1,0 +1,8 @@
+# Lab 8.2 - STARTING POINT
+# 1. Render the chart into this directory:
+#      helm template shopstore ../../8.1/shopstore-chart --namespace default \
+#           --set namespaces.frontend=shopstore-fe > shopstore.yaml
+#    (or use the chart of solution/8.1)
+# 2. TODO: list the rendered file as a resource of this base
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization

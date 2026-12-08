@@ -1,0 +1,5 @@
+# Kustomize BASE = the manifests rendered by Helm from our chart (production settings).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- shopstore.yaml

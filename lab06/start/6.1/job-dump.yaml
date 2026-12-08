@@ -1,0 +1,39 @@
+# Lab 6.1 - STARTING POINT
+# This Job contains 2 problems:
+#   - one makes the API server REJECT it (read the error message),
+#   - once that one is fixed, the Job is accepted... but sometimes fails. Why only sometimes?
+#     (look at `kubectl -n shopstore get pods -o wide` and `kubectl logs`)
+# TODO afterwards: add backoffLimit: 2, activeDeadlineSeconds: 120, ttlSecondsAfterFinished: 3600
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shopstore-dump
+  namespace: shopstore
+  labels:
+    app: shopstore-dump
+spec:
+  template:
+    metadata:
+      labels:
+        app: shopstore-dump
+    spec:
+      restartPolicy: Always
+      containers:
+      - name: dump
+        image: python:3.13-slim
+        command: ["python3", "/app/db_tool.py", "--db", "/data/shopstore.db", "dump"]
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

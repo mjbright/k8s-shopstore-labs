@@ -1,0 +1,22 @@
+# HEADLESS Service (clusterIP: None): no virtual IP, no load-balancing.
+# Instead, DNS returns the IPs of the Pods, and - because the StatefulSet references this
+# Service in spec.serviceName - each Pod gets its own stable DNS name:
+#     mongo-0.mongo.shopstore-db.svc.cluster.local
+#     mongo-1.mongo.shopstore-db.svc.cluster.local
+#     mongo-2.mongo.shopstore-db.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  namespace: shopstore-db
+  labels:
+    app: mongo
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true   # DNS records exist before the Pods are Ready (needed to form the replica set)
+  selector:
+    app: mongo
+  ports:
+  - name: mongo
+    port: 27017
+    targetPort: mongo

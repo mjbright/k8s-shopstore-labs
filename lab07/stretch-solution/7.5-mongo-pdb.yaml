@@ -1,0 +1,14 @@
+# Stretch 7.5-S1: PodDisruptionBudget - voluntary disruptions (kubectl drain, Node upgrades
+# as in Lab 4) may never take the replica set below 2 running members (= keeps a majority).
+#   kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+#   -> drain WAITS ("Cannot evict pod as it would violate the pod's disruption budget")
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mongo
+  namespace: shopstore-db
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: mongo

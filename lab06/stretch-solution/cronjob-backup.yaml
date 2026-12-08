@@ -1,0 +1,62 @@
+# Stretch S2: a real backup CronJob.
+# - every 5 minutes, Paris time (spec.timeZone)
+# - writes a dated SQL dump to /opt/shopstore/backups on the Node, keeps the 5 most recent
+# Test it now, without waiting:   kubectl -n shopstore create job backup-now --from=cronjob/shopstore-backup
+# Pause it:                       kubectl -n shopstore patch cronjob shopstore-backup -p '{"spec":{"suspend":true}}'
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: shopstore-backup
+  namespace: shopstore
+  labels:
+    app: shopstore-backup
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: "Europe/Paris"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 1800
+      template:
+        metadata:
+          labels:
+            app: shopstore-backup
+        spec:
+          restartPolicy: OnFailure     # retry in the SAME Pod (compare with Never)
+          nodeSelector:
+            shopstore-data: "true"
+          containers:
+          - name: backup
+            image: python:3.13-slim
+            command: ["sh", "-c"]
+            args:
+            - |
+              set -e
+              F=/backups/shopstore-$(date +%Y%m%d-%H%M%S).sql
+              python3 /app/db_tool.py --db /data/shopstore.db sqldump "$F"
+              ls -1t /backups/shopstore-*.sql | tail -n +6 | xargs -r rm -v
+              ls -l /backups
+            volumeMounts:
+            - name: app-code
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+              readOnly: true
+            - name: backups
+              mountPath: /backups
+          volumes:
+          - name: app-code
+            configMap:
+              name: shopstore-app
+          - name: data
+            hostPath:
+              path: /opt/shopstore/data
+              type: Directory
+          - name: backups
+            hostPath:
+              path: /opt/shopstore/backups
+              type: DirectoryOrCreate

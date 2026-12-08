@@ -1,0 +1,24 @@
+# The 3 tiers of the new ShopStore architecture each get their own Namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-db
+  labels:
+    app: shopstore
+    tier: database
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-be
+  labels:
+    app: shopstore
+    tier: backend
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend

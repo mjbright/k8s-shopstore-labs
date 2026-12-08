@@ -1,0 +1,31 @@
+# The checker container reads the Node object and the Pods of its Node through the API.
+# A Pod's default ServiceAccount has no such rights, so we create a dedicated ServiceAccount
+# and grant it READ-ONLY access to nodes and pods (cluster-wide: Nodes are not namespaced).
+# RBAC is studied in Lab 15 - for now, just notice that "who may read what" is explicit.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nodechecks
+  namespace: shopstore-ds
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shopstore-nodechecks
+rules:
+- apiGroups: [""]
+  resources: ["nodes", "pods"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shopstore-nodechecks
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopstore-nodechecks
+subjects:
+- kind: ServiceAccount
+  name: nodechecks
+  namespace: shopstore-ds

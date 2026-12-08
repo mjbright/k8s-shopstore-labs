@@ -1,0 +1,21 @@
+# Lab 8.1 - STARTING POINT: this template is still a plain manifest (copied from Lab 7.5).
+# TODO: make the Namespace and the nodePort configurable, and add the common labels
+#       (look at be-service.yaml for an example).
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-fe
+  namespace: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend
+spec:
+  type: NodePort
+  selector:
+    app: shopstore
+    tier: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 31075

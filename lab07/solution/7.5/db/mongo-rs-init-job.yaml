@@ -1,0 +1,51 @@
+# One-shot Job that turns the 3 independent mongod processes into a replica set (rs.initiate).
+# Idempotent: if the replica set is already initiated it just prints its status.
+# The Namespace is read with the downward API, so the same manifest works in any Namespace
+# (useful in Lab 8 for the "staging" copy).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-rs-init
+  namespace: shopstore-db
+  labels:
+    app: mongo-rs-init
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: mongo-rs-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: rs-init
+        image: mongo:8.0
+        env:
+        - name: NS
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -e
+          H() { echo "mongo-$1.mongo.$NS.svc.cluster.local"; }
+          for i in 0 1 2; do
+            until mongosh --quiet --host "$(H $i)" --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; do
+              echo "waiting for $(H $i) ..."; sleep 5
+            done
+            echo "$(H $i) is up"
+          done
+          if mongosh --quiet --host "$(H 0)" --eval "rs.status().ok" >/dev/null 2>&1; then
+            echo "replica set already initiated"
+          else
+            echo "initiating replica set rs0"
+            mongosh --quiet --host "$(H 0)" --eval "rs.initiate({_id: 'rs0', members: [
+                {_id: 0, host: '$(H 0):27017'},
+                {_id: 1, host: '$(H 1):27017'},
+                {_id: 2, host: '$(H 2):27017'}]})"
+          fi
+          sleep 15
+          mongosh --quiet --host "$(H 0)" --eval \
+            "rs.status().members.forEach(m => print(m.name + '  ' + m.stateStr))"

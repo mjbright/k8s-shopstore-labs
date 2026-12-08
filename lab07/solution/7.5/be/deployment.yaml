@@ -1,0 +1,81 @@
+# Business-logic tier: stateless JSON API, 2 replicas (any replica can serve any request,
+# because all state - users, sessions, carts, orders, stock - is in MongoDB).
+#
+# The pymongo driver is not in the standard library: an initContainer pip-installs it into
+# a shared emptyDir before the main container starts (requires Internet access from the Pods).
+# In real life you would build an image instead (see the stretch goals).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-be
+  namespace: shopstore-be
+  labels:
+    app: shopstore
+    tier: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shopstore
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: shopstore
+        tier: backend
+    spec:
+      initContainers:
+      - name: install-deps
+        image: python:3.13-slim
+        command: ["pip", "install", "--no-cache-dir", "--target", "/deps", "pymongo>=4.6,<5"]
+        volumeMounts:
+        - name: deps
+          mountPath: /deps
+      containers:
+      - name: backend
+        image: python:3.13-slim
+        command: ["python3", "/app/backend.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONPATH
+          value: /deps
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: MONGO_URI          # Pod DNS names of the StatefulSet, fully qualified (other Namespace!)
+          value: "mongodb://mongo-0.mongo.shopstore-db.svc.cluster.local:27017,mongo-1.mongo.shopstore-db.svc.cluster.local:27017,mongo-2.mongo.shopstore-db.svc.cluster.local:27017/?replicaSet=rs0"
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: deps
+          mountPath: /deps
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-backend
+      - name: deps
+        emptyDir: {}

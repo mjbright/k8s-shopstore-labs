@@ -1,0 +1,58 @@
+# ShopStore Deployment whose SQLite database lives on the NODE's disk (hostPath).
+#
+# Two important details:
+# 1. nodeSelector: a hostPath volume is LOCAL to one Node. If the replacement Pod were
+#    scheduled on the other Node it would find an empty directory -> "my data is gone!".
+#    We therefore pin the Pod to the Node labelled shopstore-data=true
+#    (kubectl label node <cp-node> shopstore-data=true). Scheduling is covered in Lab 12.
+# 2. strategy: Recreate - stop the old Pod BEFORE starting the new one, so that two
+#    versions of the application never write to the same database file at the same time.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

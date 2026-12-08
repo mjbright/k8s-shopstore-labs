@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-backend
+  namespace: {{ include "shopstore.ns.backend" . }}
+  labels:
+    {{- include "shopstore.labels" . | nindent 4 }}
+    app: shopstore
+    tier: backend
+data:
+  backend.py: |-
+{{ .Files.Get "files/backend.py" | indent 4 }}

@@ -1,0 +1,32 @@
+# Load generator: each replica calls the frontend's /burn endpoint (100 ms of CPU per call)
+# in a loop, through the Service. Scale it to increase the load:
+#   kubectl -n shopstore-fe scale deploy load-generator --replicas=3
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator
+  namespace: shopstore-fe
+  labels:
+    app: load-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: load-generator
+  template:
+    metadata:
+      labels:
+        app: load-generator          # NOT tier=frontend: must not be selected by the HPA's Deployment/Service
+    spec:
+      containers:
+      - name: load
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          while true; do
+            wget -q -O- "http://shopstore-fe.shopstore-fe.svc.cluster.local/burn?ms=100" >/dev/null 2>&1
+          done
+        resources:
+          requests: {cpu: 10m, memory: 8Mi}
+          limits: {cpu: 100m, memory: 16Mi}

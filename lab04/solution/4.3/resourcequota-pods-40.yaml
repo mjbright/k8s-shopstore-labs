@@ -1,0 +1,9 @@
+# Same quota object, relaxed to 40 Pods for the following labs (Jobs, CronJobs...).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shopstore-quota
+  namespace: shopstore
+spec:
+  hard:
+    pods: "40"

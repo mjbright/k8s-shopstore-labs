@@ -1,0 +1,76 @@
+# Lab 7.4 UPGRADE: web image :1 -> :2, checker script v1 -> v2 (new ConfigMap).
+# One "nodechecks" Pod per Node:
+#  - container "web"    : mjbright/k8s-demo:2, a small web server showing which Pod/Node answered
+#  - container "checker": debian:trixie running nodechecks.sh (from a ConfigMap), which reports
+#                         disk space, Node problems and changes (labels, annotations, taints,
+#                         cordon, Pods) on its stdout
+# updateStrategy OnDelete: changing the template does NOT replace running Pods - a Pod is
+# only recreated (with the new template) when YOU delete it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nodechecks-ds
+  namespace: shopstore-ds
+  labels:
+    app: nodechecks-ds
+spec:
+  updateStrategy:
+    type: OnDelete
+  selector:
+    matchLabels:
+      app: nodechecks-ds
+  template:
+    metadata:
+      labels:
+        app: nodechecks-ds
+    spec:
+      serviceAccountName: nodechecks
+      # Run on the control-plane Node even if it gets its usual taint back.
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: web
+        image: mjbright/k8s-demo:2
+        ports:
+        - name: http
+          containerPort: 80          # check the port the image listens on (kubectl logs / docs)
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits:   {cpu: 100m, memory: 64Mi}
+      - name: checker
+        image: debian:trixie
+        command: ["bash", "-c"]
+        args:
+        - |
+          echo "installing curl + jq..."
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends curl jq ca-certificates >/dev/null
+          exec bash /scripts/nodechecks.sh
+        env:
+        - name: NODE_NAME            # the downward API gives the Pod the name of its Node
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: INTERVAL
+          value: "10"
+        - name: DISK_WARN_PCT
+          value: "80"
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits:   {cpu: 200m, memory: 128Mi}
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+        - name: host-root
+          mountPath: /host
+          readOnly: true
+      volumes:
+      - name: scripts
+        configMap:
+          name: nodechecks-script-v2
+      - name: host-root              # the Node's root filesystem, READ-ONLY (for df)
+        hostPath:
+          path: /
+          type: Directory

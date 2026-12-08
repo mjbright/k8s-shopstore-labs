@@ -1,0 +1,44 @@
+# Lab 3.4 - STARTING POINT = the solution of 3.3 plus TODOs.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  # TODO (later in the step): add a strategy suited to a single-writer database
+  selector:
+    matchLabels:
+      app: shopstore
+  template:                 # <- this is a Pod "template": same content as pod.yaml in 3.2
+    metadata:
+      labels:
+        app: shopstore      # MUST match spec.selector.matchLabels
+    spec:
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        # TODO: mount a volume called "data" at /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      # TODO: add a hostPath volume called "data" using the Node directory /opt/shopstore/data
+      #       (type: DirectoryOrCreate).  Hint: kubectl explain pod.spec.volumes.hostPath

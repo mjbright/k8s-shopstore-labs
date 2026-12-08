@@ -1,0 +1,19 @@
+# Strategic merge patch: containers and env entries are merged BY NAME,
+# so only the listed variables change - the others are kept.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-fe
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+      - name: frontend
+        env:
+        - name: BACKEND_URL
+          value: "http://shopstore-be.shopstore-be-staging.svc.cluster.local:8080"
+        - name: SHOP_NAME
+          value: "ShopStore STAGING"
+        - name: BANNER_COLOR
+          value: "#e67e22"

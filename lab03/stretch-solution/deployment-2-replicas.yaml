@@ -1,0 +1,58 @@
+# Lab 3 - Stretch goal S4: "can we scale now that the data is on the Node?"
+# Both replicas are pinned to the same Node and open the SAME SQLite file.
+# It actually works (SQLite uses file locks, and both Pods share the host kernel)...
+#   for i in $(seq 10); do curl -s http://<node>:31000/info | grep hostname; done
+# ...but discuss why this is still NOT a scalable / highly-available design:
+#   - every replica is on ONE Node: if that Node dies, the shop dies
+#   - file locking would NOT be safe on a network filesystem (NFS) across Nodes
+#   - the DB is a single point of contention for writes
+# Lab 7.5 fixes this properly (separate tiers + a replicated database in a StatefulSet).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

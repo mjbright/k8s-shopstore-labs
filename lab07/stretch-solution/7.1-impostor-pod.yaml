@@ -1,0 +1,16 @@
+# Stretch 7.1-S1: an "impostor" Pod whose labels match the ReplicaSet selector.
+# Create it WHILE the ReplicaSet already has 3 Pods: the RS now counts 4 -> deletes one
+# (which one? usually the newest / not-ready one: often the impostor itself).
+# Create it BEFORE the ReplicaSet exists: the RS adopts it and only creates 2 Pods...
+# ...and the shopstore Service sends 1/3 of the shoppers to nginx!
+apiVersion: v1
+kind: Pod
+metadata:
+  name: impostor
+  namespace: shopstore-rs
+  labels:
+    app: shopstore
+spec:
+  containers:
+  - name: nginx
+    image: nginx:alpine

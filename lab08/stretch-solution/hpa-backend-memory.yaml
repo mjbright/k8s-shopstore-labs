@@ -1,0 +1,27 @@
+# Stretch 8.3-S2: autoscale the BACKEND on two metrics - CPU and memory.
+# With several metrics, the HPA computes a replica count for each and takes the HIGHEST.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shopstore-be
+  namespace: shopstore-be
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: shopstore-be
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 60
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: AverageValue
+        averageValue: 100Mi

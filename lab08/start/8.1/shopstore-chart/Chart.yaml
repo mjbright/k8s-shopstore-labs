@@ -1,0 +1,6 @@
+# Lab 8.1 - STARTING POINT
+apiVersion: v2
+name: shopstore
+description: ShopStore - a 3-tier clothing shop (frontend, backend, MongoDB replica set) for Kubernetes labs
+type: application
+# TODO: the chart version (0.1.0) and the application version ("2.0")

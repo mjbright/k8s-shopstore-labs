@@ -1,0 +1,7 @@
+# Lab 6.1 - STARTING POINT: write the "empty" Job yourself, starting from your WORKING
+# job-dump.yaml. Differences:
+#   - name/labels: shopstore-empty
+#   - command: python3 /app/db_tool.py --db /data/shopstore.db empty
+#     (bonus: print `stats` before and after, using sh -c)
+#   - the data volume must NOT be read-only
+#   - backoffLimit: 0 - why is it wise not to retry a destructive operation automatically?

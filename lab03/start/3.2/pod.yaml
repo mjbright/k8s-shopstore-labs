@@ -1,0 +1,28 @@
+# Lab 3.2 - STARTING POINT: complete the TODOs.
+# Hint: `kubectl explain pod.spec.containers.volumeMounts` and `kubectl explain pod.spec.volumes.configMap`
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  containers:
+  - name: shopstore
+    image: # TODO: an official Python image, e.g. python:3.13-slim
+    command: ["python3", "/app/shopstore.py"]
+    env:
+    - name: PORT
+      value: "8080"
+    - name: DB_PATH
+      value: /data/shopstore.db
+    - name: PYTHONUNBUFFERED
+      value: "1"
+    ports:
+    - name: http
+      containerPort: 8080
+    # TODO: mount the volume "app-code" at /app (read-only)
+  volumes:
+  - name: app-code
+    # TODO: this volume must be filled from the ConfigMap called "shopstore-app"

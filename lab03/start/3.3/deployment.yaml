@@ -1,0 +1,37 @@
+# Lab 3.3 - STARTING POINT
+# Generated with:
+#   kubectl -n shopstore create deployment shopstore --image=python:3.13-slim --port=8080 \
+#           --dry-run=client -o yaml > deployment.yaml
+# then partially edited. It will be REJECTED by the API server as is (1 error),
+# and once accepted it still needs the TODOs to be completed.
+# Tip: copy the missing parts from your Pod manifest of step 3.2 (a Deployment's
+#      spec.template.spec IS a Pod spec).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: shopstore
+  name: shopstore
+  namespace: shopstore
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shopstore
+  strategy: {}
+  template:
+    metadata:
+      labels:
+        app: shopstore-web
+    spec:
+      containers:
+      - image: python:3.13-slim
+        name: python
+        ports:
+        - containerPort: 8080
+        resources: {}
+        # TODO: command (see 3.2)
+        # TODO: env PORT / DB_PATH / PYTHONUNBUFFERED (see 3.2)
+        # TODO: volumeMounts (see 3.2)
+      # TODO: volumes (see 3.2)
+status: {}

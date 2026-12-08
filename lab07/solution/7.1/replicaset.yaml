@@ -1,0 +1,51 @@
+# ShopStore as a bare ReplicaSet (normally you let a Deployment manage ReplicaSets for you).
+# 3 replicas, each with its OWN throw-away database (emptyDir) - fine for studying the
+# controller, but remember from Lab 3: each Pod is a separate "shop".
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: shopstore
+  namespace: shopstore-rs
+  labels:
+    app: shopstore
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: shopstore          # the RS "owns" every Pod matching this selector...
+  template:
+    metadata:
+      labels:
+        app: shopstore        # ...including Pods it did not create itself!
+    spec:
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        emptyDir: {}          # lives as long as the Pod

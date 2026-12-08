@@ -1,0 +1,64 @@
+# STAGING overlay: the same application, in 3 other Namespaces, smaller, with another NodePort
+# and a different look - WITHOUT copying or modifying the base.
+#   kubectl kustomize overlays/staging | less          # render
+#   kubectl apply -k overlays/staging                  # render + apply
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+- ../../base
+
+# Added to every object (metadata only - selectors are left untouched)
+labels:
+- pairs:
+    environment: staging
+  includeSelectors: false
+
+patches:
+# --- 1. Rename the 3 Namespace objects -------------------------------------------------
+- target: {kind: Namespace, name: shopstore-fe}
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: shopstore-fe-staging
+- target: {kind: Namespace, name: shopstore-be}
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: shopstore-be-staging
+- target: {kind: Namespace, name: shopstore-db}
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: shopstore-db-staging
+
+# --- 2. Move every namespaced object to the staging Namespace of its tier ---------------
+# (the global "namespace:" field of a kustomization can only set ONE Namespace for everything)
+- target: {labelSelector: tier=frontend}
+  patch: |-
+    - op: replace
+      path: /metadata/namespace
+      value: shopstore-fe-staging
+- target: {labelSelector: tier=backend}
+  patch: |-
+    - op: replace
+      path: /metadata/namespace
+      value: shopstore-be-staging
+- target: {labelSelector: tier=database}
+  patch: |-
+    - op: replace
+      path: /metadata/namespace
+      value: shopstore-db-staging
+
+# --- 3. Fix the cross-Namespace DNS names + staging look & size (strategic merge patches) --
+- target: {kind: Deployment, name: shopstore-fe}
+  path: patch-frontend.yaml
+- target: {kind: Deployment, name: shopstore-be}
+  path: patch-backend.yaml
+
+# --- 4. Another NodePort (31075 is used by production) ----------------------------------
+- target: {kind: Service, name: shopstore-fe}
+  patch: |-
+    - op: replace
+      path: /spec/ports/0/nodePort
+      value: 31085

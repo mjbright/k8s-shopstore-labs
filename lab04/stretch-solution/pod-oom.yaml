@@ -1,0 +1,25 @@
+# Stretch S2: a container that tries to use 200 MiB while its limit is the LimitRange
+# default (128Mi) -> killed by the kernel OOM killer.
+#   kubectl apply -f stretch-solution/pod-oom.yaml
+#   kubectl -n shopstore get pod memory-hog -w            # OOMKilled, CrashLoopBackOff
+#   kubectl -n shopstore describe pod memory-hog | grep -A3 "Last State"
+apiVersion: v1
+kind: Pod
+metadata:
+  name: memory-hog
+  namespace: shopstore
+spec:
+  containers:
+  - name: hog
+    image: python:3.13-slim
+    command: ["python3", "-c"]
+    args:
+    - |
+      import time
+      blocks = []
+      for i in range(1, 41):
+          blocks.append(bytearray(5 * 1024 * 1024))   # +5 MiB, really touched in memory
+          print(f"allocated {i * 5} MiB", flush=True)
+          time.sleep(0.5)
+      print("survived!", flush=True)
+      time.sleep(3600)

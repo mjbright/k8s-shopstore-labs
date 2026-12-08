@@ -1,0 +1,9 @@
+# At most 3 Pods (in a non-terminal state) in the shopstore Namespace.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shopstore-quota
+  namespace: shopstore
+spec:
+  hard:
+    pods: "3"

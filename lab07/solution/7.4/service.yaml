@@ -1,0 +1,16 @@
+# NodePort Service in front of the "web" containers of all DaemonSet Pods.
+# Try also: externalTrafficPolicy: Local -> each Node only answers with ITS OWN Pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nodechecks
+  namespace: shopstore-ds
+spec:
+  type: NodePort
+  selector:
+    app: nodechecks-ds
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 31074

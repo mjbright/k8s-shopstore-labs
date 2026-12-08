@@ -1,0 +1,19 @@
+# Headless Service: gives each MongoDB Pod a stable DNS name mongo-N.mongo.<ns>.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  namespace: {{ include "shopstore.ns.database" . }}
+  labels:
+    {{- include "shopstore.labels" . | nindent 4 }}
+    app: mongo
+    tier: database
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: mongo
+  ports:
+  - name: mongo
+    port: 27017
+    targetPort: mongo

@@ -1,0 +1,47 @@
+# Default values for the shopstore chart.
+# Override with:  helm install ... --set frontend.replicas=3   or   -f my-values.yaml
+
+# Namespaces of the 3 tiers.
+# An empty "frontend" means: the release Namespace (helm install -n <namespace>).
+namespaces:
+  frontend: ""
+  backend: shopstore-be
+  database: shopstore-db
+
+# Create the backend/database Namespaces as part of the release
+# (they are then DELETED by `helm uninstall`, together with the MongoDB volumes!).
+createNamespaces: true
+
+images:
+  python: python:3.13-slim
+  mongo: mongo:8.0
+
+frontend:
+  # TODO: replicas (2) and nodePort (31075) - used by templates/fe-deployment.yaml and fe-service.yaml
+  shopName: ShopStore
+  bannerColor: "#16a085"
+  resources:
+    requests: {cpu: 50m, memory: 32Mi}
+    limits: {cpu: 500m, memory: 128Mi}
+  # Lab 8.3: when enabled, the HPA owns the number of replicas (frontend.replicas is ignored)
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 50
+
+backend:
+  replicas: 2
+  pymongo: "pymongo>=4.6,<5"
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+database:
+  replicas: 3
+  storageClass: local-path
+  storageSize: 1Gi
+  wiredTigerCacheSizeGB: "0.25"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 768Mi}

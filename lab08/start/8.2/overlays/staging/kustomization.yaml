@@ -1,0 +1,33 @@
+# Lab 8.2 - STARTING POINT: the frontend tier is done - do the same for backend and database.
+#   kubectl kustomize overlays/staging | grep -E '^kind:|^  namespace:|^  name:'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+- ../../base
+
+labels:
+- pairs:
+    environment: staging
+  includeSelectors: false
+
+patches:
+- target: {kind: Namespace, name: shopstore-fe}
+  patch: |-
+    - op: replace
+      path: /metadata/name
+      value: shopstore-fe-staging
+# TODO: rename the Namespaces shopstore-be and shopstore-db
+
+- target: {labelSelector: tier=frontend}
+  patch: |-
+    - op: replace
+      path: /metadata/namespace
+      value: shopstore-fe-staging
+# TODO: move the backend and database objects (labels tier=backend / tier=database)
+
+- target: {kind: Deployment, name: shopstore-fe}
+  path: patch-frontend.yaml
+# TODO: patch-backend.yaml - the backend must use the staging MongoDB (MONGO_URI), 1 replica
+
+# TODO: production already uses NodePort 31075 - give staging NodePort 31085

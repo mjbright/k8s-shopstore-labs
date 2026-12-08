@@ -1,0 +1,53 @@
+# Lab 6.2 - STARTING POINT: rejected by the API server as is (1 error), and 2 TODOs.
+# Hint: kubectl explain cronjob.spec
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: shopstore-dump-cron
+  namespace: shopstore
+  labels:
+    app: shopstore-dump-cron
+spec:
+  schedule: "* * * *"              # should run every minute
+  # TODO: never start a new Job while the previous one is still running
+  startingDeadlineSeconds: 30      # if a run is missed by more than 30s, skip it
+  # TODO: keep the 3 last successful Jobs, and only the last failed one
+  jobTemplate:                     # <- a Job spec, exactly as in 6.1
+    metadata:
+      labels:
+        app: shopstore-dump-cron
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 50    # must finish before the next run
+      template:
+        metadata:
+          labels:
+            app: shopstore-dump-cron
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            shopstore-data: "true"
+          containers:
+          - name: dump
+            image: python:3.13-slim
+            command: ["sh", "-c"]
+            args:
+            - |
+              echo "=== ShopStore dump at $(date -u +%FT%TZ) by $HOSTNAME"
+              python3 /app/db_tool.py --db /data/shopstore.db stats
+              python3 /app/db_tool.py --db /data/shopstore.db table orders
+            volumeMounts:
+            - name: app-code
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+              readOnly: true
+          volumes:
+          - name: app-code
+            configMap:
+              name: shopstore-app
+          - name: data
+            hostPath:
+              path: /opt/shopstore/data
+              type: Directory

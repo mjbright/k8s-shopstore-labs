@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-be
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+      - name: backend
+        env:
+        - name: MONGO_URI
+          value: "mongodb://mongo-0.mongo.shopstore-db-staging.svc.cluster.local:27017,mongo-1.mongo.shopstore-db-staging.svc.cluster.local:27017,mongo-2.mongo.shopstore-db-staging.svc.cluster.local:27017/?replicaSet=rs0"

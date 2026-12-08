@@ -1,0 +1,57 @@
+# Stretch S1: same Indexed Job as job-indexed-tables.yaml, plus a podFailurePolicy:
+# exit code 2 means "unknown table" = a permanent error -> mark the INDEX as failed at once
+# (no pointless retry), whereas other errors (e.g. exit 1, OOMKilled...) are still retried.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shopstore-tables-pfp
+  namespace: shopstore
+  labels:
+    app: shopstore-tables
+spec:
+  completionMode: Indexed
+  completions: 5
+  parallelism: 5
+  backoffLimitPerIndex: 3
+  maxFailedIndexes: 2
+  ttlSecondsAfterFinished: 3600
+  podFailurePolicy:
+    rules:
+    - action: FailIndex            # (other actions: FailJob, Ignore, Count)
+      onExitCodes:
+        containerName: table
+        operator: In
+        values: [2]
+  template:
+    metadata:
+      labels:
+        app: shopstore-tables
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: table
+        image: python:3.13-slim
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -- users products cart_items orders invoices
+          shift "$JOB_COMPLETION_INDEX"
+          echo "index $JOB_COMPLETION_INDEX -> table '$1'"
+          exec python3 /app/db_tool.py --db /data/shopstore.db table "$1"
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: Directory

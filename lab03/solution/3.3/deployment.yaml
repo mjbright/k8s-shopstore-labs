@@ -1,0 +1,43 @@
+# ShopStore as a Deployment with ONE replica.
+# Why only one? Each Pod would have its OWN SQLite file inside its container:
+# with 2 replicas, the Service would send you randomly to 2 different "shops"
+# (you would be logged in on one Pod and unknown on the other, your cart would come and go...).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shopstore
+  template:                 # <- this is a Pod "template": same content as pod.yaml in 3.2
+    metadata:
+      labels:
+        app: shopstore      # MUST match spec.selector.matchLabels
+    spec:
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app

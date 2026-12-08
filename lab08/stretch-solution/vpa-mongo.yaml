@@ -1,0 +1,31 @@
+# Stretch 8.3-S1: VerticalPodAutoscaler on the MongoDB StatefulSet.
+# Requires the VPA components (NOT part of Kubernetes):
+#   git clone --depth 1 https://github.com/kubernetes/autoscaler.git
+#   cd autoscaler/vertical-pod-autoscaler && ./hack/vpa-up.sh
+#
+# updateMode "Off": VPA only RECOMMENDS requests (kubectl describe vpa) - no disruption at all,
+# a safe first step for a database. Then try "Initial" (applied only when Pods are created),
+# and "InPlaceOrRecreate" (resize running Pods in place when possible - recent VPA + K8s versions).
+# Avoid "Recreate" on a database: VPA would evict members to resize them.
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: mongo
+  namespace: shopstore-db
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: mongo
+  updatePolicy:
+    updateMode: "Off"
+  resourcePolicy:
+    containerPolicies:
+    - containerName: mongo
+      controlledResources: ["cpu", "memory"]
+      minAllowed:
+        cpu: 50m
+        memory: 256Mi
+      maxAllowed:
+        cpu: "1"
+        memory: 1Gi

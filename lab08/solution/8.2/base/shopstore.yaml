@@ -1,0 +1,1159 @@
+# GENERATED with:
+#   helm template shopstore ../../8.1/shopstore-chart --namespace default --set namespaces.frontend=shopstore-fe > shopstore.yaml
+# (rendering with --namespace default makes the chart create the Namespace objects of all 3 tiers)
+---
+# Source: shopstore/templates/be-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-backend
+  namespace: shopstore-be
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    tier: backend
+data:
+  backend.py: |-
+    #!/usr/bin/env python3
+    """
+    ShopStore BACKEND - business logic as a JSON REST API, data in a MongoDB replica set.
+    Used from Lab 7.5 onwards (namespace shopstore-be). Stateless: run as many replicas as you like.
+    
+    Dependencies: Python standard library + pymongo (installed by an initContainer into /deps).
+    
+    Environment:
+      PORT            listening port                 (default 8080)
+      MONGO_URI       MongoDB connection string      (default mongodb://localhost:27017/?replicaSet=rs0)
+      MONGO_DB        database name                  (default shopstore)
+      APP_VERSION     version string                 (default 2.0)
+      ADMIN_PASSWORD  password of 'admin' (first start only, default admin)
+    
+    API (all JSON; authenticate with header  X-Session-Token: <token>):
+      GET  /healthz  /readyz  /info
+      POST /api/register {username,password} -> {token,username,is_admin}
+      POST /api/login    {username,password} -> {token,username,is_admin}
+      POST /api/logout
+      GET  /api/me
+      GET  /api/products[?gender=&category=&low=N]      GET /api/products/<id>
+      GET  /api/cart                                      POST /api/cart {product_id, qty, mode: add|set}
+      POST /api/checkout {holder, card, expiry, cvv}      GET /api/orders
+      GET  /api/admin/stock                               POST /api/admin/stock {product_id, delta}
+    """
+    import datetime
+    import hashlib
+    import hmac
+    import json
+    import os
+    import platform
+    import secrets
+    import signal
+    import socket
+    import sys
+    import time
+    import urllib.parse
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    
+    import pymongo
+    from pymongo import MongoClient, ReturnDocument
+    
+    PORT = int(os.environ.get("PORT", "8080"))
+    MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017/?replicaSet=rs0")
+    MONGO_DB = os.environ.get("MONGO_DB", "shopstore")
+    APP_VERSION = os.environ.get("APP_VERSION", "2.0")
+    ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
+    HOSTNAME = socket.gethostname()
+    STARTED = time.time()
+    
+    SEED_PRODUCTS = [  # same catalogue as the monolith
+        ("M-TR-001", "men", "trousers", "Classic Chinos", 4999, 10, "Slim-fit cotton chinos, beige."),
+        ("M-TR-002", "men", "trousers", "Denim Jeans", 5999, 8, "Straight-leg indigo jeans."),
+        ("M-TR-003", "men", "trousers", "Cargo Pants", 4499, 2, "Six-pocket outdoor trousers."),
+        ("M-UP-001", "men", "underpants", "Cotton Boxers (3-pack)", 1999, 20, "Breathable cotton boxers."),
+        ("M-UP-002", "men", "underpants", "Sport Briefs", 1499, 15, "Moisture-wicking briefs."),
+        ("M-SH-001", "men", "shoes", "Leather Oxfords", 8999, 5, "Brown leather lace-ups."),
+        ("M-SH-002", "men", "shoes", "Running Trainers", 7499, 6, "Lightweight running shoes."),
+        ("M-SO-001", "men", "socks", "Wool Socks", 999, 30, "Warm merino wool socks."),
+        ("M-SO-002", "men", "socks", "Ankle Socks (5-pack)", 1299, 25, "Everyday ankle socks."),
+        ("W-DR-001", "women", "dresses", "Summer Dress", 5499, 7, "Floral print midi dress."),
+        ("W-DR-002", "women", "dresses", "Little Black Dress", 6999, 4, "Timeless evening dress."),
+        ("W-DR-003", "women", "dresses", "Wrap Dress", 5999, 1, "Jersey wrap dress, navy."),
+        ("W-SK-001", "women", "skirts", "Pleated Skirt", 3999, 9, "Knee-length pleated skirt."),
+        ("W-SK-002", "women", "skirts", "Denim Mini Skirt", 3499, 6, "Classic blue denim."),
+        ("W-UW-001", "women", "underwear", "Cotton Briefs (3-pack)", 1799, 20, "Soft everyday briefs."),
+        ("W-UW-002", "women", "underwear", "Lace Bralette", 2499, 10, "Unpadded lace bralette."),
+        ("W-SH-001", "women", "shoes", "Ankle Boots", 9499, 5, "Suede ankle boots."),
+        ("W-SH-002", "women", "shoes", "Ballet Flats", 4999, 8, "Comfortable leather flats."),
+        ("W-SH-003", "women", "shoes", "Trainers", 6999, 3, "White everyday trainers."),
+    ]
+    
+    client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000, appname=f"shopstore-be/{HOSTNAME}")
+    mdb = client[MONGO_DB]
+    
+    
+    def log(msg):
+        print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} [{HOSTNAME}] {msg}", flush=True)
+    
+    
+    def now():
+        return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    
+    
+    def hash_pw(password, salt):
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 100_000).hex()
+    
+    
+    class ApiError(Exception):
+        def __init__(self, status, msg):
+            super().__init__(msg)
+            self.status, self.msg = status, msg
+    
+    
+    def init_db():
+        """Idempotent: several backend replicas may run this at the same time."""
+        for attempt in range(60):
+            try:
+                client.admin.command("ping")
+                break
+            except Exception as e:
+                log(f"waiting for MongoDB ({e.__class__.__name__})... attempt {attempt + 1}")
+                time.sleep(5)
+        for i, (sku, gender, cat, name, price, stock, desc) in enumerate(SEED_PRODUCTS, start=1):
+            mdb.products.update_one({"_id": i}, {"$setOnInsert": {
+                "sku": sku, "gender": gender, "category": cat, "name": name,
+                "price_cents": price, "stock": stock, "description": desc}}, upsert=True)
+        salt = secrets.token_hex(8)
+        mdb.users.update_one({"_id": "admin"}, {"$setOnInsert": {
+            "pw_hash": hash_pw(ADMIN_PASSWORD, salt), "salt": salt, "is_admin": True, "created": now()}}, upsert=True)
+        mdb.sessions.create_index("created_at", expireAfterSeconds=7 * 24 * 3600)
+        log(f"database ready: {mdb.products.count_documents({})} products, {mdb.users.count_documents({})} users")
+    
+    
+    def product_out(p):
+        p = dict(p)
+        p["id"] = p.pop("_id")
+        return p
+    
+    
+    # --------------------------------------------------------------------------------------
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "ShopStore-BE/" + APP_VERSION
+    
+        def log_message(self, fmt, *args):
+            if not self.path.startswith(("/healthz", "/readyz")):
+                log(f"{self.client_address[0]} {fmt % args}")
+    
+        def reply(self, obj, status=200):
+            data = (json.dumps(obj, indent=1) + "\n").encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Served-By", HOSTNAME)
+            self.end_headers()
+            self.wfile.write(data)
+    
+        def body(self):
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if not n:
+                return {}
+            try:
+                return json.loads(self.rfile.read(n))
+            except ValueError:
+                raise ApiError(400, "invalid JSON")
+    
+        def user(self, required=True):
+            tok = self.headers.get("X-Session-Token", "")
+            s = mdb.sessions.find_one({"_id": tok}) if tok else None
+            u = mdb.users.find_one({"_id": s["username"]}) if s else None
+            if required and not u:
+                raise ApiError(401, "not logged in")
+            return u
+    
+        def do_GET(self):
+            self.route("GET")
+    
+        def do_POST(self):
+            self.route("POST")
+    
+        def route(self, method):
+            url = urllib.parse.urlparse(self.path)
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            p = url.path.rstrip("/") or "/"
+            try:
+                if p == "/healthz":
+                    return self.reply({"status": "ok"})
+                if p == "/readyz":
+                    client.admin.command("ping")
+                    return self.reply({"status": "ready"})
+                if p == "/info":
+                    return self.reply(self.info())
+                key = (method, p)
+                if key == ("POST", "/api/register"):
+                    return self.register(self.body())
+                if key == ("POST", "/api/login"):
+                    return self.login(self.body())
+                if key == ("POST", "/api/logout"):
+                    mdb.sessions.delete_one({"_id": self.headers.get("X-Session-Token", "")})
+                    return self.reply({"ok": True})
+                if key == ("GET", "/api/me"):
+                    u = self.user()
+                    return self.reply({"username": u["_id"], "is_admin": u.get("is_admin", False)})
+                if key == ("GET", "/api/products"):
+                    return self.products(q)
+                if method == "GET" and p.startswith("/api/products/") and p.rsplit("/", 1)[1].isdigit():
+                    prod = mdb.products.find_one({"_id": int(p.rsplit("/", 1)[1])})
+                    if not prod:
+                        raise ApiError(404, "no such product")
+                    return self.reply(product_out(prod))
+                if key == ("GET", "/api/cart"):
+                    return self.reply(self.cart(self.user()))
+                if key == ("POST", "/api/cart"):
+                    return self.cart_update(self.user(), self.body())
+                if key == ("POST", "/api/checkout"):
+                    return self.checkout(self.user(), self.body())
+                if key == ("GET", "/api/orders"):
+                    u = self.user()
+                    orders = list(mdb.orders.find({"username": u["_id"]}).sort("_id", -1))
+                    for o in orders:
+                        o["id"] = o.pop("_id")
+                    return self.reply(orders)
+                if key == ("GET", "/api/admin/stock"):
+                    self.admin()
+                    prods = [product_out(x) for x in mdb.products.find().sort([("gender", 1), ("category", 1), ("name", 1)])]
+                    logs = list(mdb.stock_log.find({}, {"_id": 0}).sort("created", -1).limit(15))
+                    return self.reply({"products": prods, "log": logs})
+                if key == ("POST", "/api/admin/stock"):
+                    u = self.admin()
+                    b = self.body()
+                    pid, delta = int(b.get("product_id", 0)), int(b.get("delta", 0))
+                    prod = mdb.products.find_one_and_update(
+                        {"_id": pid}, [{"$set": {"stock": {"$max": [0, {"$add": ["$stock", delta]}]}}}],
+                        return_document=ReturnDocument.AFTER)
+                    if not prod:
+                        raise ApiError(404, "no such product")
+                    mdb.stock_log.insert_one({"sku": prod["sku"], "delta": delta, "created": now(),
+                                              "reason": f"manual adjustment by {u['_id']}"})
+                    log(f"stock of {prod['sku']} adjusted by {delta:+d}")
+                    return self.reply(product_out(prod))
+                raise ApiError(404, f"no route for {method} {p}")
+            except ApiError as e:
+                self.reply({"error": e.msg}, e.status)
+            except pymongo.errors.PyMongoError as e:
+                log(f"MongoDB ERROR {e!r}")
+                self.reply({"error": f"database unavailable: {e.__class__.__name__}"}, 503)
+            except Exception as e:
+                log(f"ERROR {e!r}")
+                self.reply({"error": str(e)}, 500)
+    
+        # ---- handlers ------------------------------------------------------------------
+        def info(self):
+            primary = client.primary          # (host, port) of the current PRIMARY, or None
+            return {"hostname": HOSTNAME, "app_version": APP_VERSION, "python": platform.python_version(),
+                    "pymongo": pymongo.version, "uptime_seconds": int(time.time() - STARTED),
+                    "mongo_primary": f"{primary[0]}:{primary[1]}" if primary else None,
+                    "mongo_secondaries": sorted(f"{h}:{p}" for h, p in client.secondaries),
+                    "counts": {c: mdb[c].estimated_document_count() for c in ("users", "products", "orders")}}
+    
+        def admin(self):
+            u = self.user()
+            if not u.get("is_admin"):
+                raise ApiError(403, "admin only")
+            return u
+    
+        def new_session(self, username, is_admin):
+            token = secrets.token_hex(16)
+            mdb.sessions.insert_one({"_id": token, "username": username,
+                                     "created_at": datetime.datetime.now(datetime.timezone.utc)})
+            return self.reply({"token": token, "username": username, "is_admin": bool(is_admin)})
+    
+        def login(self, b):
+            u = mdb.users.find_one({"_id": b.get("username", "")})
+            if not u or not hmac.compare_digest(u["pw_hash"], hash_pw(b.get("password", ""), u["salt"])):
+                log(f"failed login for {b.get('username', '')!r}")
+                raise ApiError(401, "Invalid username or password")
+            log(f"user {u['_id']!r} logged in")
+            return self.new_session(u["_id"], u.get("is_admin"))
+    
+        def register(self, b):
+            name, pw = str(b.get("username", "")).strip(), str(b.get("password", ""))
+            if not name.isalnum() or len(name) > 30 or len(pw) < 3:
+                raise ApiError(400, "Username must be alphanumeric (max 30), password at least 3 characters")
+            salt = secrets.token_hex(8)
+            try:
+                mdb.users.insert_one({"_id": name, "pw_hash": hash_pw(pw, salt), "salt": salt,
+                                      "is_admin": False, "created": now()})
+            except pymongo.errors.DuplicateKeyError:
+                raise ApiError(409, "That username is taken")
+            log(f"new user {name!r} registered")
+            return self.new_session(name, False)
+    
+        def products(self, q):
+            f = {}
+            if q.get("gender"):
+                f["gender"] = q["gender"]
+            if q.get("category"):
+                f["category"] = q["category"]
+            cur = mdb.products.find(f)
+            if q.get("low"):  # the N products with the lowest (non-zero) stock
+                cur = mdb.products.find({**f, "stock": {"$gt": 0}}).sort("stock", 1).limit(int(q["low"]))
+            else:
+                cur = cur.sort([("category", 1), ("name", 1)])
+            return self.reply([product_out(p) for p in cur])
+    
+        def cart(self, u):
+            c = mdb.carts.find_one({"_id": u["_id"]}) or {"items": {}}
+            items, total = [], 0
+            for pid, qty in c["items"].items():
+                p = mdb.products.find_one({"_id": int(pid)})
+                if p:
+                    items.append({**product_out(p), "qty": qty})
+                    total += qty * p["price_cents"]
+            return {"items": sorted(items, key=lambda i: i["name"]), "total_cents": total}
+    
+        def cart_update(self, u, b):
+            pid, qty, mode = int(b.get("product_id", 0)), int(b.get("qty", 1)), b.get("mode", "add")
+            if not mdb.products.find_one({"_id": pid}):
+                raise ApiError(404, "no such product")
+            if mode == "set" and qty <= 0:
+                mdb.carts.update_one({"_id": u["_id"]}, {"$unset": {f"items.{pid}": ""}})
+            elif mode == "set":
+                mdb.carts.update_one({"_id": u["_id"]}, {"$set": {f"items.{pid}": qty}}, upsert=True)
+            else:
+                mdb.carts.update_one({"_id": u["_id"]}, {"$inc": {f"items.{pid}": max(1, qty)}}, upsert=True)
+            return self.reply(self.cart(u))
+    
+        def checkout(self, u, b):
+            card = "".join(ch for ch in str(b.get("card", "")) if ch.isdigit())
+            cvv = str(b.get("cvv", ""))
+            if len(card) != 16:
+                raise ApiError(400, "Card number must have 16 digits")
+            if not (len(cvv) == 3 and cvv.isdigit()):
+                raise ApiError(400, "CVV must be 3 digits")
+            if card == "4000000000000002":
+                log(f"payment DECLINED for {u['_id']!r}")
+                raise ApiError(402, "Payment declined by the (fake) bank")
+            cart = self.cart(u)
+            if not cart["items"]:
+                raise ApiError(400, "Your cart is empty")
+            # Reserve stock item by item with CONDITIONAL updates (stock >= qty); undo on failure.
+            done = []
+            for i in cart["items"]:
+                r = mdb.products.update_one({"_id": i["id"], "stock": {"$gte": i["qty"]}}, {"$inc": {"stock": -i["qty"]}})
+                if r.modified_count != 1:
+                    for pid, qty in done:
+                        mdb.products.update_one({"_id": pid}, {"$inc": {"stock": qty}})
+                    raise ApiError(409, f"Not enough stock for: {i['name']}")
+                done.append((i["id"], i["qty"]))
+            seq = mdb.counters.find_one_and_update({"_id": "orders"}, {"$inc": {"seq": 1}},
+                                                   upsert=True, return_document=ReturnDocument.AFTER)["seq"]
+            order = {"_id": seq, "username": u["_id"], "total_cents": cart["total_cents"], "card_last4": card[-4:],
+                     "status": "PAID", "served_by": HOSTNAME, "created": now(),
+                     "items": [{"product_id": i["id"], "name": i["name"], "qty": i["qty"],
+                                "price_cents": i["price_cents"]} for i in cart["items"]]}
+            mdb.orders.insert_one(order)
+            mdb.stock_log.insert_many([{"sku": i["sku"], "delta": -i["qty"], "reason": f"order #{seq}", "created": now()}
+                                       for i in cart["items"]])
+            mdb.carts.delete_one({"_id": u["_id"]})
+            log(f"order #{seq} PAID by {u['_id']!r} total={cart['total_cents'] / 100:.2f}")
+            order["id"] = order.pop("_id")
+            return self.reply(order, 201)
+    
+    
+    def main():
+        signal.signal(signal.SIGTERM, lambda *_: (log("SIGTERM received, shutting down"), sys.exit(0)))
+        log(f"ShopStore backend v{APP_VERSION} (Python {platform.python_version()}, pymongo {pymongo.version})")
+        log(f"MONGO_URI={MONGO_URI}")
+        init_db()
+        srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+        log(f"listening on port {PORT}")
+        srv.serve_forever()
+    
+    
+    if __name__ == "__main__":
+        main()
+---
+# Source: shopstore/templates/be-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-be
+  namespace: shopstore-be
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    tier: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shopstore
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: shopstore
+        tier: backend
+      annotations:
+        # a change of the code => a new checksum => a new Pod template => a rolling update
+        checksum/code: 507f09ed788781522c20aaa1b7c9cc4d6137ace54fcb96e7b8ba132878d99e48
+    spec:
+      initContainers:
+      - name: install-deps
+        image: python:3.13-slim
+        command: ["pip", "install", "--no-cache-dir", "--target", "/deps", "pymongo>=4.6,<5"]
+        volumeMounts:
+        - name: deps
+          mountPath: /deps
+      containers:
+      - name: backend
+        image: python:3.13-slim
+        command: ["python3", "/app/backend.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONPATH
+          value: /deps
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: APP_VERSION
+          value: "2.0"
+        - name: MONGO_URI
+          value: "mongodb://mongo-0.mongo.shopstore-db.svc.cluster.local:27017,mongo-1.mongo.shopstore-db.svc.cluster.local:27017,mongo-2.mongo.shopstore-db.svc.cluster.local:27017/?replicaSet=rs0"
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: deps
+          mountPath: /deps
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-backend
+      - name: deps
+        emptyDir: {}
+---
+# Source: shopstore/templates/be-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-be
+  namespace: shopstore-be
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    tier: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: shopstore
+    tier: backend
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+---
+# Source: shopstore/templates/db-rs-init-job.yaml
+# Helm HOOK: run after every install/upgrade, once all the other resources have been created.
+# `helm install` WAITS for this Job to complete (use --timeout 10m on a first install).
+# before-hook-creation: the previous Job is deleted before a new one is created
+# (a Job's Pod template is immutable, so it could not simply be updated).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-rs-init
+  namespace: shopstore-db
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: mongo-rs-init
+    tier: database
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: mongo-rs-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: rs-init
+        image: mongo:8.0
+        env:
+        - name: NS
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: REPLICAS
+          value: "3"
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -e
+          H() { echo "mongo-$1.mongo.$NS.svc.cluster.local"; }
+          MEMBERS=""
+          for i in $(seq 0 $((REPLICAS - 1))); do
+            until mongosh --quiet --host "$(H $i)" --eval "db.adminCommand('ping').ok" >/dev/null 2>&1; do
+              echo "waiting for $(H $i) ..."; sleep 5
+            done
+            echo "$(H $i) is up"
+            MEMBERS="$MEMBERS{_id: $i, host: '$(H $i):27017'},"
+          done
+          if mongosh --quiet --host "$(H 0)" --eval "rs.status().ok" >/dev/null 2>&1; then
+            echo "replica set already initiated"
+          else
+            echo "initiating replica set rs0 with $REPLICAS members"
+            mongosh --quiet --host "$(H 0)" --eval "rs.initiate({_id: 'rs0', members: [${MEMBERS%,}]})"
+          fi
+          sleep 15
+          mongosh --quiet --host "$(H 0)" --eval "rs.status().members.forEach(m => print(m.name + '  ' + m.stateStr))"
+---
+# Source: shopstore/templates/db-service.yaml
+# Headless Service: gives each MongoDB Pod a stable DNS name mongo-N.mongo.<ns>.svc.cluster.local
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongo
+  namespace: shopstore-db
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: mongo
+    tier: database
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: mongo
+  ports:
+  - name: mongo
+    port: 27017
+    targetPort: mongo
+---
+# Source: shopstore/templates/db-statefulset.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  namespace: shopstore-db
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: mongo
+    tier: database
+spec:
+  serviceName: mongo
+  replicas: 3
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app: mongo
+  template:
+    metadata:
+      labels:
+        app: mongo
+        tier: database
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+      - name: mongo
+        image: mongo:8.0
+        args: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+        ports:
+        - name: mongo
+          containerPort: 27017
+        resources:
+          limits:
+            memory: 768Mi
+          requests:
+            cpu: 100m
+            memory: 256Mi
+        readinessProbe:
+          exec:
+            command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+        livenessProbe:
+          exec:
+            command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 10
+        volumeMounts:
+        - name: data
+          mountPath: /data/db
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: local-path
+      resources:
+        requests:
+          storage: 1Gi
+---
+# Source: shopstore/templates/fe-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-frontend
+  namespace: shopstore-fe
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    tier: frontend
+data:
+  frontend.py: |-
+    #!/usr/bin/env python3
+    """
+    ShopStore FRONTEND - renders the web pages, holds NO data: every action is a call to the
+    backend REST API (backend.py). Used from Lab 7.5 onwards (namespace shopstore-fe).
+    Python standard library only. Stateless -> scale it freely (HPA in Lab 8).
+    
+    Environment:
+      PORT          listening port                         (default 8080)
+      BACKEND_URL   base URL of the backend API            (default http://localhost:8081)
+      SHOP_NAME     name shown in the banner               (default ShopStore)
+      BANNER_COLOR  CSS colour of the banner               (default #16a085)
+      APP_VERSION   version string shown in the footer     (default 2.0)
+    """
+    import html
+    import json
+    import os
+    import platform
+    import signal
+    import socket
+    import sys
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from http import cookies
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    
+    PORT = int(os.environ.get("PORT", "8080"))
+    BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8081").rstrip("/")
+    SHOP_NAME = os.environ.get("SHOP_NAME", "ShopStore")
+    BANNER_COLOR = os.environ.get("BANNER_COLOR", "#16a085")
+    APP_VERSION = os.environ.get("APP_VERSION", "2.0")
+    LOW_STOCK = 3
+    HOSTNAME = socket.gethostname()
+    STARTED = time.time()
+    
+    CATEGORIES = {"men": ["trousers", "underpants", "shoes", "socks"],
+                  "women": ["dresses", "skirts", "underwear", "shoes"]}
+    ICONS = {"trousers": "👖", "underpants": "🩲", "shoes": "👞", "socks": "🧦",
+             "dresses": "👗", "skirts": "👚", "underwear": "🩱"}
+    
+    
+    def log(msg):
+        print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} [{HOSTNAME}] {msg}", flush=True)
+    
+    
+    def esc(s):
+        return html.escape(str(s))
+    
+    
+    def money(c):
+        return f"€{c / 100:,.2f}"
+    
+    
+    class BackendError(Exception):
+        def __init__(self, status, msg):
+            super().__init__(msg)
+            self.status, self.msg = status, msg
+    
+    
+    def call(method, path, token=None, body=None, timeout=5):
+        """Call the backend. Returns (json, served_by)."""
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(BACKEND_URL + path, data=data, method=method)
+        req.add_header("Content-Type", "application/json")
+        if token:
+            req.add_header("X-Session-Token", token)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read() or b"null"), r.headers.get("X-Served-By", "?")
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error", str(e))
+            except ValueError:
+                msg = str(e)
+            raise BackendError(e.code, msg)
+        except (urllib.error.URLError, OSError) as e:
+            raise BackendError(503, f"backend unreachable at {BACKEND_URL}: {getattr(e, 'reason', e)}")
+    
+    
+    CSS = """
+    body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f5f5f5;color:#222}
+    header{background:BANNER;color:#fff;padding:12px 24px;display:flex;align-items:center;gap:24px}
+    header a{color:#fff;text-decoration:none;font-weight:600}header .brand{font-size:1.4em}
+    header .right{margin-left:auto;display:flex;gap:16px;align-items:center}
+    main{max-width:1000px;margin:24px auto;padding:0 16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+    .card{background:#fff;border-radius:8px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+    .icon{font-size:3em}.price{font-weight:700;color:#1a7f37}
+    .low{color:#b35900;font-weight:600}.out{color:#c00;font-weight:600}
+    table{border-collapse:collapse;width:100%;background:#fff}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}
+    button,input[type=submit]{background:BANNER;color:#fff;border:0;padding:6px 14px;border-radius:4px;cursor:pointer}
+    input{padding:6px;margin:4px 0}
+    .flash{background:#fff3cd;border:1px solid #e0c46c;padding:10px;border-radius:4px;margin-bottom:16px}
+    .err{background:#f8d7da;border-color:#e09aa2}
+    footer{max-width:1000px;margin:32px auto;padding:8px 16px;color:#777;font-size:.85em;border-top:1px solid #ddd}
+    code{background:#eee;padding:1px 4px;border-radius:3px}
+    """
+    
+    
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "ShopStore-FE/" + APP_VERSION
+    
+        def log_message(self, fmt, *args):
+            if self.path not in ("/healthz", "/readyz"):
+                log(f"{self.client_address[0]} {fmt % args}")
+    
+        # ---- plumbing ------------------------------------------------------------------
+        def token(self):
+            c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+            return c["session"].value if "session" in c else None
+    
+        def api(self, method, path, body=None):
+            data, served_by = call(method, path, self.token(), body)
+            self.be_hosts.add(served_by)
+            return data
+    
+        def send(self, body, status=200, ctype="text/html; charset=utf-8"):
+            data = body.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    
+        def redirect(self, location, cookie=None):
+            self.send_response(303)
+            self.send_header("Location", location)
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+    
+        def msg(self, path, text, err=False):
+            sep = "&" if "?" in path else "?"
+            return self.redirect(f"{path}{sep}{'err=1&' if err else ''}msg={urllib.parse.quote(text)}")
+    
+        def form(self):
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(n).decode()).items()}
+    
+        def page(self, title, body, status=200):
+            u = self.me
+            cart_count = 0
+            if u:
+                try:
+                    cart_count = sum(i["qty"] for i in self.api("GET", "/api/cart")["items"])
+                except BackendError:
+                    pass
+            nav = (f'<span>👤 {esc(u["username"])}</span>' + ('<a href="/admin/stock">Stock</a>' if u["is_admin"] else "")
+                   + '<a href="/orders">Orders</a><form method="post" action="/logout" style="margin:0"><button>Logout</button></form>'
+                   if u else '<a href="/login">Login</a><a href="/register">Register</a>')
+            fl = f'<div class="flash{" err" if self.q.get("err") else ""}">{esc(self.q["msg"])}</div>' if self.q.get("msg") else ""
+            self.send(f"""<!doctype html><html><head><meta charset="utf-8"><title>{esc(title)} - {esc(SHOP_NAME)}</title>
+    <style>{CSS.replace("BANNER", BANNER_COLOR)}</style></head><body>
+    <header><a class="brand" href="/">🛍️ {esc(SHOP_NAME)}</a><a href="/shop/men">Men</a><a href="/shop/women">Women</a>
+    <div class="right"><a href="/cart">🛒 Cart ({cart_count})</a>{nav}</div></header><main>{fl}{body}</main>
+    <footer>Frontend <b>{esc(HOSTNAME)}</b> · Backend <b>{esc(", ".join(sorted(self.be_hosts)) or "-")}</b>
+     · ShopStore v{esc(APP_VERSION)} (3-tier) · Python {platform.python_version()} · <a href="/info">/info</a></footer>
+    </body></html>""", status)
+    
+        def card(self, p):
+            s = p["stock"]
+            st = ('<span class="out">Out of stock</span>' if s <= 0 else
+                  f'<span class="low">Only {s} left!</span>' if s <= LOW_STOCK else f"{s} in stock")
+            return f"""<div class="card"><div class="icon">{ICONS.get(p["category"], "👕")}</div>
+    <h3><a href="/product/{p["id"]}">{esc(p["name"])}</a></h3><div class="price">{money(p["price_cents"])}</div><div>{st}</div>
+    <form method="post" action="/cart/add"><input type="hidden" name="product_id" value="{p["id"]}">
+    <input type="number" name="qty" value="1" min="1" style="width:50px"><button {"disabled" if s <= 0 else ""}>Add to cart</button></form></div>"""
+    
+        # ---- routing -------------------------------------------------------------------
+        def do_GET(self):
+            url = urllib.parse.urlparse(self.path)
+            self.q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            self.be_hosts = set()
+            parts = [p for p in url.path.split("/") if p]
+            if url.path == "/healthz":
+                return self.send("ok\n", ctype="text/plain")
+            if url.path == "/burn":   # CPU load generator for the HPA exercise (Lab 8.3)
+                ms = min(int(self.q.get("ms", "100")), 5000)
+                end, n = time.time() + ms / 1000, 0
+                while time.time() < end:
+                    n += 1
+                return self.send(f"burned {ms}ms of CPU on {HOSTNAME} ({n} loops)\n", ctype="text/plain")
+            try:
+                if url.path == "/readyz":
+                    self.api("GET", "/readyz")
+                    return self.send("ready\n", ctype="text/plain")
+                if url.path == "/info":
+                    be = self.api("GET", "/info")
+                    return self.send(json.dumps({"frontend": {"hostname": HOSTNAME, "app_version": APP_VERSION,
+                                                 "python": platform.python_version(), "backend_url": BACKEND_URL,
+                                                 "uptime_seconds": int(time.time() - STARTED)}, "backend": be},
+                                                indent=2) + "\n", ctype="application/json")
+                self.me = None
+                if self.token():
+                    try:
+                        self.me = self.api("GET", "/api/me")
+                    except BackendError as e:
+                        if e.status != 401:
+                            raise
+                if url.path == "/":
+                    return self.home()
+                if parts and parts[0] == "shop" and len(parts) in (2, 3) and parts[1] in CATEGORIES:
+                    return self.shop(parts[1], parts[2] if len(parts) == 3 else None)
+                if len(parts) == 2 and parts[0] == "product" and parts[1].isdigit():
+                    return self.product(int(parts[1]))
+                if url.path in ("/login", "/register"):
+                    return self.login_form(url.path[1:])
+                if url.path == "/cart":
+                    return self.cart()
+                if url.path == "/checkout":
+                    return self.checkout_form()
+                if url.path == "/orders":
+                    return self.orders()
+                if url.path == "/admin/stock":
+                    return self.admin_stock()
+                return self.page("Not found", "<h1>404 - Not found</h1>", 404)
+            except BackendError as e:
+                log(f"backend error {e.status}: {e.msg}")
+                self.send(f"<h1>Backend error {e.status}</h1><p>{esc(e.msg)}</p><p>Frontend: {esc(HOSTNAME)}</p>",
+                          502 if e.status >= 500 else e.status)
+    
+        def do_POST(self):
+            self.be_hosts = set()
+            p = urllib.parse.urlparse(self.path).path
+            f = self.form()
+            try:
+                if p in ("/login", "/register"):
+                    r = self.api("POST", "/api/" + p[1:], {"username": f.get("username", ""), "password": f.get("password", "")})
+                    self.send_response(303)
+                    self.send_header("Location", "/?msg=" + urllib.parse.quote(f"Welcome {r['username']}"))
+                    self.send_header("Set-Cookie", f"session={r['token']}; Path=/; HttpOnly; SameSite=Lax")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                if p == "/logout":
+                    if self.token():
+                        self.api("POST", "/api/logout")
+                    return self.redirect("/?msg=Logged+out", "session=; Path=/; Max-Age=0")
+                if not self.token():
+                    return self.msg("/login", "Please log in first", True)
+                if p == "/cart/add":
+                    self.api("POST", "/api/cart", {"product_id": int(f["product_id"]), "qty": int(f.get("qty", 1) or 1), "mode": "add"})
+                    return self.msg(f"/product/{int(f['product_id'])}", "Added to your cart")
+                if p == "/cart/update":
+                    self.api("POST", "/api/cart", {"product_id": int(f["product_id"]), "qty": int(f.get("qty", 0) or 0), "mode": "set"})
+                    return self.msg("/cart", "Cart updated")
+                if p == "/checkout":
+                    o = self.api("POST", "/api/checkout", {k: f.get(k, "") for k in ("holder", "card", "expiry", "cvv")})
+                    return self.msg("/orders", f"Thank you! Order #{o['id']} is paid.")
+                if p == "/admin/stock":
+                    self.api("POST", "/api/admin/stock", {"product_id": int(f["product_id"]), "delta": int(f.get("delta", 0) or 0)})
+                    return self.msg("/admin/stock", "Stock updated")
+                return self.send("Not found", 404)
+            except BackendError as e:
+                back = {"/login": "/login", "/register": "/register", "/checkout": "/checkout"}.get(p, "/cart")
+                if e.status == 401 and p not in ("/login", "/register"):
+                    back = "/login"
+                return self.msg(back, e.msg, True)
+    
+        # ---- pages ---------------------------------------------------------------------
+        def home(self):
+            low = self.api("GET", "/api/products?low=4")
+            tiles = "".join(f'<div class="card"><h2><a href="/shop/{g}">{g.title()}</a></h2>'
+                            + "<br>".join(f'<a href="/shop/{g}/{c}">{ICONS.get(c, "")} {c.title()}</a>' for c in cats)
+                            + "</div>" for g, cats in CATEGORIES.items())
+            who = f", {esc(self.me['username'])}" if self.me else ""
+            self.page("Home", f'<h1>Welcome{who}!</h1><div class="grid">{tiles}</div><h2>Hurry - almost gone</h2>'
+                              f'<div class="grid">{"".join(self.card(p) for p in low)}</div>')
+    
+        def shop(self, gender, category):
+            if category and category not in CATEGORIES[gender]:
+                return self.page("Not found", "<h1>Unknown category</h1>", 404)
+            qs = f"gender={gender}" + (f"&category={category}" if category else "")
+            rows = self.api("GET", "/api/products?" + qs)
+            links = " · ".join(f'<a href="/shop/{gender}/{c}">{c.title()}</a>' for c in CATEGORIES[gender])
+            title = gender.title() + (f" / {category.title()}" if category else "")
+            self.page(title, f'<h1>{esc(title)}</h1><p>{links}</p><div class="grid">{"".join(self.card(p) for p in rows)}</div>')
+    
+        def product(self, pid):
+            p = self.api("GET", f"/api/products/{pid}")
+            self.page(p["name"], f'<p><a href="/shop/{p["gender"]}/{p["category"]}">← {p["gender"].title()} / {p["category"].title()}</a></p>'
+                                 f'<div class="grid">{self.card(p)}<div class="card"><h3>Details</h3><p>{esc(p["description"])}</p>'
+                                 f'<p>SKU: <code>{esc(p["sku"])}</code></p></div></div>')
+    
+        def login_form(self, mode):
+            label = "Log in" if mode == "login" else "Create account"
+            other = ('No account? <a href="/register">Register</a>' if mode == "login"
+                     else 'Already registered? <a href="/login">Log in</a>')
+            self.page(label, f"""<div class="card" style="max-width:360px"><h2>{label}</h2><form method="post" action="/{mode}">
+    Username<br><input name="username" required><br>Password<br><input name="password" type="password" required><br>
+    <input type="submit" value="{label}"></form><p>{other}</p></div>""")
+    
+        def cart(self):
+            if not self.me:
+                return self.msg("/login", "Please log in to see your cart", True)
+            c = self.api("GET", "/api/cart")
+            if not c["items"]:
+                return self.page("Cart", "<h1>Your cart is empty</h1>")
+            lines = "".join(
+                f'<tr><td>{ICONS.get(r["category"], "")} {esc(r["name"])}</td><td>{money(r["price_cents"])}</td>'
+                f'<td><form method="post" action="/cart/update" style="margin:0"><input type="hidden" name="product_id" value="{r["id"]}">'
+                f'<input type="number" name="qty" value="{r["qty"]}" min="0" style="width:50px"><button>Update</button></form></td>'
+                f'<td>{money(r["qty"] * r["price_cents"])}</td></tr>' for r in c["items"])
+            self.page("Cart", f"<h1>Your cart</h1><table><tr><th>Product</th><th>Price</th><th>Qty (0 = remove)</th><th>Subtotal</th></tr>"
+                              f"{lines}<tr><th colspan=3>Total</th><th>{money(c['total_cents'])}</th></tr></table>"
+                              f'<p><a href="/checkout"><button>Proceed to checkout</button></a></p>')
+    
+        def checkout_form(self):
+            if not self.me:
+                return self.msg("/login", "Please log in first", True)
+            total = self.api("GET", "/api/cart")["total_cents"]
+            if not total:
+                return self.redirect("/cart")
+            self.page("Checkout", f"""<div class="card" style="max-width:420px"><h2>Payment - {money(total)}</h2>
+    <p><i>NOT a real payment. Any 16-digit number works, except <code>4000000000000002</code> (always declined).</i></p>
+    <form method="post" action="/checkout">Card holder<br><input name="holder" required><br>
+    Card number<br><input name="card" placeholder="4242 4242 4242 4242" required><br>
+    Expiry (MM/YY)<br><input name="expiry" placeholder="12/29" required><br>
+    CVV<br><input name="cvv" placeholder="123" required style="width:60px"><br><input type="submit" value="Pay {money(total)}"></form></div>""")
+    
+        def orders(self):
+            if not self.me:
+                return self.redirect("/login")
+            orders = self.api("GET", "/api/orders")
+            if not orders:
+                return self.page("Orders", "<h1>No orders yet</h1>")
+            out = "".join(
+                f'<div class="card"><h3>Order #{o["id"]} - {esc(o["status"])} - {money(o["total_cents"])}</h3>'
+                f'<p>{esc(o["created"])} UTC · card ****{esc(o["card_last4"])} · processed by backend <code>{esc(o["served_by"])}</code></p><ul>'
+                + "".join(f"<li>{i['qty']} × {esc(i['name'])} @ {money(i['price_cents'])}</li>" for i in o["items"])
+                + "</ul></div>" for o in orders)
+            self.page("Orders", "<h1>Your orders</h1>" + out)
+    
+        def admin_stock(self):
+            if not self.me or not self.me["is_admin"]:
+                return self.page("Forbidden", "<h1>403 - admin only</h1>", 403)
+            d = self.api("GET", "/api/admin/stock")
+            rows = "".join(
+                f'<tr><td>{esc(p["sku"])}</td><td>{esc(p["name"])}</td><td class="{"out" if p["stock"] <= 0 else "low" if p["stock"] <= LOW_STOCK else ""}">'
+                f'{p["stock"]}</td><td><form method="post" action="/admin/stock" style="margin:0"><input type="hidden" name="product_id" '
+                f'value="{p["id"]}"><input type="number" name="delta" value="10" style="width:60px"><button>Adjust</button></form></td></tr>'
+                for p in d["products"])
+            hist = "".join(f"<tr><td>{esc(r['created'])}</td><td>{esc(r['sku'])}</td><td>{r['delta']:+d}</td><td>{esc(r['reason'])}</td></tr>"
+                           for r in d["log"])
+            self.page("Stock", f"<h1>Stock control</h1><table><tr><th>SKU</th><th>Name</th><th>Stock</th><th>Adjust (+/-)</th></tr>{rows}</table>"
+                               f"<h2>Recent stock movements</h2><table><tr><th>When (UTC)</th><th>SKU</th><th>Delta</th><th>Reason</th></tr>{hist}</table>")
+    
+    
+    def main():
+        signal.signal(signal.SIGTERM, lambda *_: (log("SIGTERM received, shutting down"), sys.exit(0)))
+        srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+        log(f"ShopStore frontend v{APP_VERSION} (Python {platform.python_version()}) on port {PORT}, backend={BACKEND_URL}")
+        srv.serve_forever()
+    
+    
+    if __name__ == "__main__":
+        main()
+---
+# Source: shopstore/templates/fe-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-fe
+  namespace: shopstore-fe
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    tier: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shopstore
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: shopstore
+        tier: frontend
+      annotations:
+        checksum/code: 3bd02c203cc7f14563959a50841844fec758a6c88f3711fdbd351a3b6bf655e9
+    spec:
+      containers:
+      - name: frontend
+        image: python:3.13-slim
+        command: ["python3", "/app/frontend.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: BACKEND_URL
+          value: "http://shopstore-be.shopstore-be.svc.cluster.local:8080"
+        - name: SHOP_NAME
+          value: "ShopStore"
+        - name: BANNER_COLOR
+          value: "#16a085"
+        - name: APP_VERSION
+          value: "2.0 (chart 0.1.0)"
+        ports:
+        - name: http
+          containerPort: 8080
+        resources:
+          limits:
+            cpu: 500m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 32Mi
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-frontend
+---
+# Source: shopstore/templates/fe-service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-fe
+  namespace: shopstore-fe
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    tier: frontend
+spec:
+  type: NodePort
+  selector:
+    app: shopstore
+    tier: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 31075
+---
+# Source: shopstore/templates/namespaces.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-be
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    # NOT "tier": the Kustomize overlay of Lab 8.2 selects namespaced objects by their tier label
+    namespace-of-tier: backend
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-db
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    # NOT "tier": the Kustomize overlay of Lab 8.2 selects namespaced objects by their tier label
+    namespace-of-tier: database
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-fe
+  labels:
+    app.kubernetes.io/name: shopstore
+    app.kubernetes.io/instance: shopstore
+    app.kubernetes.io/version: "2.0"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: shopstore-0.1.0
+    app: shopstore
+    # NOT "tier": the Kustomize overlay of Lab 8.2 selects namespaced objects by their tier label
+    namespace-of-tier: frontend

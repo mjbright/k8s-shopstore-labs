@@ -1,0 +1,37 @@
+# Lab 3 - Stretch goal S3: a "toolbox" Pod that mounts the SAME hostPath directory as the
+# shopstore Pod, so you can inspect the database without exec-ing into the application Pod.
+#   kubectl apply -f stretch-solution/pod-toolbox.yaml
+#   kubectl -n shopstore exec -it toolbox -- python3 /app/db_tool.py stats
+# Question: why does it need the same nodeSelector as the Deployment?
+# (In Lab 6 we will turn this into a proper Job.)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: toolbox
+  namespace: shopstore
+  labels:
+    app: shopstore-toolbox     # NOT app=shopstore: we don't want the Service to send shoppers here!
+spec:
+  nodeSelector:
+    shopstore-data: "true"
+  containers:
+  - name: toolbox
+    image: python:3.13-slim
+    command: ["sleep", "infinity"]
+    env:
+    - name: DB_PATH
+      value: /data/shopstore.db
+    volumeMounts:
+    - name: app-code
+      mountPath: /app
+      readOnly: true
+    - name: data
+      mountPath: /data
+  volumes:
+  - name: app-code
+    configMap:
+      name: shopstore-app
+  - name: data
+    hostPath:
+      path: /opt/shopstore/data
+      type: Directory          # must already exist (created by the shopstore Pod)

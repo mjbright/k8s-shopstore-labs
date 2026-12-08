@@ -1,0 +1,23 @@
+# Default + min/max CPU & memory for every CONTAINER created in the shopstore Namespace.
+# A LimitRange is applied by an admission controller WHEN A POD IS CREATED:
+# existing Pods are not modified -> you must recreate them to see the effect.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: shopstore-limits
+  namespace: shopstore
+spec:
+  limits:
+  - type: Container
+    defaultRequest:          # used when a container specifies no requests
+      cpu: 100m
+      memory: 64Mi
+    default:                 # used when a container specifies no limits
+      cpu: 250m
+      memory: 128Mi
+    min:                     # a container asking for less is REJECTED
+      cpu: 10m
+      memory: 16Mi
+    max:                     # a container asking for more is REJECTED
+      cpu: "1"
+      memory: 512Mi

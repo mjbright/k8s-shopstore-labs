@@ -1,0 +1,9 @@
+apiVersion: v2
+name: shopstore
+description: ShopStore - a 3-tier clothing shop (frontend, backend, MongoDB replica set) for Kubernetes labs
+type: application
+version: 0.1.0          # version of the CHART (bump it whenever the chart changes)
+appVersion: "2.0"       # version of the APPLICATION it deploys
+keywords: [shop, mongodb, statefulset, training]
+maintainers:
+- name: k8s-shopstore-labs
