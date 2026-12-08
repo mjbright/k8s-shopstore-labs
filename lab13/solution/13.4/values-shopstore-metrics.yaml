@@ -1,0 +1,3 @@
+#   helm upgrade shopstore $CHART -n shopstore-fe --reset-then-reuse-values -f values-shopstore-metrics.yaml
+backend:
+  serviceMonitor: true

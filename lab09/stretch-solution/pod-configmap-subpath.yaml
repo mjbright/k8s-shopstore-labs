@@ -1,0 +1,25 @@
+# Stretch S1: a ConfigMap key mounted with subPath is NOT updated when the ConfigMap changes.
+# Edit shopstore-announcement, wait 1-2 minutes and compare:
+#   kubectl -n shopstore exec cm-demo -- cat /dir/announcement.txt /single/announcement.txt
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cm-demo
+  namespace: shopstore
+  labels:
+    app: cm-demo
+spec:
+  containers:
+  - name: demo
+    image: busybox:1.36
+    command: ["sleep", "infinity"]
+    volumeMounts:
+    - name: ann
+      mountPath: /dir                       # whole ConfigMap as a directory: updated
+    - name: ann
+      mountPath: /single/announcement.txt   # one key with subPath: frozen at Pod start
+      subPath: announcement.txt
+  volumes:
+  - name: ann
+    configMap:
+      name: shopstore-announcement

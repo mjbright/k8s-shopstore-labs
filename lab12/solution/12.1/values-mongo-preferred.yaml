@@ -1,0 +1,4 @@
+# MongoDB members PREFER different Nodes (3 members, 2 Nodes: 2 + 1, never 3 + 0 if avoidable)
+#   helm upgrade shopstore $CHART -n shopstore-fe --reset-then-reuse-values -f values-mongo-preferred.yaml
+database:
+  antiAffinity: preferred

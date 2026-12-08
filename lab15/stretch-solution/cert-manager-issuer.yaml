@@ -1,0 +1,48 @@
+# Stretch 15.1-S1: let cert-manager manage the shop certificate (install it first:
+#   kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml )
+# A self-signed root -> a CA Issuer -> a Certificate written into Secret shop-tls, renewed automatically.
+# Replace 203.0.113.10 by your public IP.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shopstore-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: ShopStore cert-manager CA
+  secretName: shopstore-ca
+  issuerRef:
+    name: selfsigned
+    kind: ClusterIssuer
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: shopstore-ca
+spec:
+  ca:
+    secretName: shopstore-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shop-tls
+  namespace: shopstore-gw
+spec:
+  secretName: shop-tls
+  duration: 720h
+  renewBefore: 240h
+  dnsNames:
+  - shop.203.0.113.10.nip.io
+  - staging.203.0.113.10.nip.io
+  - api.203.0.113.10.nip.io
+  issuerRef:
+    name: shopstore-ca
+    kind: ClusterIssuer

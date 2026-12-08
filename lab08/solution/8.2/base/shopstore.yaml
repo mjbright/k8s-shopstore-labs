@@ -31,9 +31,15 @@ data:
       MONGO_DB        database name                  (default shopstore)
       APP_VERSION     version string                 (default 2.0)
       ADMIN_PASSWORD  password of 'admin' (first start only, default admin)
+      PAYMENT_URL     base URL of an external payment gateway (Lab 10), e.g. http://payment:8080
+                      - empty (default): payments are approved/declined locally
+      FAULT_RATE      fraction (0..1) of /api requests answered with an injected HTTP 500 (Lab 11)
+      FAULT_DELAY_MS  extra latency added to every /api request, in ms (Lab 11)
+      PROMOTIONS_FILE JSON written by the Promotion controller (Lab 14): discounts applied to the
+                      cart and at checkout (default /promotions/promotions.json; ignored if absent)
     
     API (all JSON; authenticate with header  X-Session-Token: <token>):
-      GET  /healthz  /readyz  /info
+      GET  /healthz  /readyz  /info  /metrics (Prometheus text format, Lab 13)
       POST /api/register {username,password} -> {token,username,is_admin}
       POST /api/login    {username,password} -> {token,username,is_admin}
       POST /api/logout
@@ -49,12 +55,17 @@ data:
     import json
     import os
     import platform
+    import random
+    import re
     import secrets
+    import threading
     import signal
     import socket
     import sys
     import time
+    import urllib.error
     import urllib.parse
+    import urllib.request
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     
     import pymongo
@@ -65,6 +76,10 @@ data:
     MONGO_DB = os.environ.get("MONGO_DB", "shopstore")
     APP_VERSION = os.environ.get("APP_VERSION", "2.0")
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
+    PAYMENT_URL = os.environ.get("PAYMENT_URL", "").rstrip("/")
+    FAULT_RATE = float(os.environ.get("FAULT_RATE", "0") or 0)
+    FAULT_DELAY_MS = int(os.environ.get("FAULT_DELAY_MS", "0") or 0)
+    PROMOTIONS_FILE = os.environ.get("PROMOTIONS_FILE", "/promotions/promotions.json")
     HOSTNAME = socket.gethostname()
     STARTED = time.time()
     
@@ -104,6 +119,75 @@ data:
     
     def hash_pw(password, salt):
         return hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 100_000).hex()
+    
+    
+    # --------------------------------------------------------------------------------------
+    # Minimal Prometheus metrics (text exposition format, no client library needed)
+    # --------------------------------------------------------------------------------------
+    class Metrics:
+        def __init__(self):
+            self.lock = threading.Lock()
+            self.requests = {}        # (method, route, code) -> count
+            self.counters = {"orders": 0, "order_amount_cents": 0, "payment_declined": 0,
+                             "payment_errors": 0, "injected_faults": 0}
+    
+        def request(self, method, route, code):
+            with self.lock:
+                k = (method, route, str(code))
+                self.requests[k] = self.requests.get(k, 0) + 1
+    
+        def inc(self, name, value=1):
+            with self.lock:
+                self.counters[name] += value
+    
+        def render(self):
+            out = ["# HELP shopstore_http_requests_total HTTP requests handled by this backend Pod",
+                   "# TYPE shopstore_http_requests_total counter"]
+            with self.lock:
+                for (m, r, c), n in sorted(self.requests.items()):
+                    out.append(f'shopstore_http_requests_total{{method="{m}",route="{r}",code="{c}"}} {n}')
+                for name, help_ in (("orders", "Orders paid"), ("order_amount_cents", "Total amount of paid orders (cents)"),
+                                    ("payment_declined", "Payments declined"), ("payment_errors", "Payment gateway errors"),
+                                    ("injected_faults", "Requests failed on purpose by FAULT_RATE")):
+                    out += [f"# HELP shopstore_{name}_total {help_}", f"# TYPE shopstore_{name}_total counter",
+                            f"shopstore_{name}_total {self.counters[name]}"]
+            # gauges read from the database at scrape time (identical on every backend Pod)
+            out += ["# HELP shopstore_product_stock Current stock of each product",
+                    "# TYPE shopstore_product_stock gauge"]
+            for p in mdb.products.find({}, {"sku": 1, "gender": 1, "category": 1, "stock": 1}):
+                out.append(f'shopstore_product_stock{{sku="{p["sku"]}",gender="{p["gender"]}",'
+                           f'category="{p["category"]}"}} {p["stock"]}')
+            out += ["# HELP shopstore_users Registered users", "# TYPE shopstore_users gauge",
+                    f"shopstore_users {mdb.users.estimated_document_count()}"]
+            return "\n".join(out) + "\n"
+    
+    
+    METRICS = Metrics()
+    
+    
+    def promotions():
+        try:
+            with open(PROMOTIONS_FILE, encoding="utf-8") as f:
+                return json.load(f).get("promotions", [])
+        except (OSError, ValueError):
+            return []
+    
+    
+    def discount_for(product, promos):
+        """Best discount (percent) of the active promotions matching the product."""
+        best = 0
+        for pr in promos:
+            if pr.get("gender") and pr["gender"] != product["gender"]:
+                continue
+            if pr.get("category") and pr["category"] != product["category"]:
+                continue
+            best = max(best, int(pr.get("discountPercent", 0)))
+        return best
+    
+    
+    def route_template(path):
+        """/api/products/12 -> /api/products/{id}  (keeps the number of label values small)"""
+        return re.sub(r"/\d+(?=/|$)", "/{id}", path)
     
     
     class ApiError(Exception):
@@ -146,10 +230,12 @@ data:
             if not self.path.startswith(("/healthz", "/readyz")):
                 log(f"{self.client_address[0]} {fmt % args}")
     
-        def reply(self, obj, status=200):
-            data = (json.dumps(obj, indent=1) + "\n").encode()
+        def reply(self, obj, status=200, raw=None, ctype="application/json"):
+            data = raw.encode() if raw is not None else (json.dumps(obj, indent=1) + "\n").encode()
+            if getattr(self, "_route", None):
+                METRICS.request(self.command, self._route, status)
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Served-By", HOSTNAME)
             self.end_headers()
@@ -182,9 +268,17 @@ data:
             url = urllib.parse.urlparse(self.path)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             p = url.path.rstrip("/") or "/"
+            self._route = route_template(p) if p.startswith("/api/") else None
             try:
                 if p == "/healthz":
                     return self.reply({"status": "ok"})
+                if p == "/metrics":
+                    return self.reply(None, raw=METRICS.render(), ctype="text/plain; version=0.0.4")
+                if self._route and (FAULT_DELAY_MS or FAULT_RATE):      # Lab 11: fault injection
+                    time.sleep(FAULT_DELAY_MS / 1000)
+                    if random.random() < FAULT_RATE:
+                        METRICS.inc("injected_faults")
+                        raise ApiError(500, "injected fault (FAULT_RATE)")
                 if p == "/readyz":
                     client.admin.command("ping")
                     return self.reply({"status": "ready"})
@@ -305,12 +399,15 @@ data:
     
         def cart(self, u):
             c = mdb.carts.find_one({"_id": u["_id"]}) or {"items": {}}
-            items, total = [], 0
+            items, total, promos = [], 0, promotions()
             for pid, qty in c["items"].items():
                 p = mdb.products.find_one({"_id": int(pid)})
                 if p:
-                    items.append({**product_out(p), "qty": qty})
-                    total += qty * p["price_cents"]
+                    pct = discount_for(p, promos)
+                    price = p["price_cents"] * (100 - pct) // 100       # Lab 14 promotions
+                    items.append({**product_out(p), "qty": qty, "list_price_cents": p["price_cents"],
+                                  "discount_percent": pct, "price_cents": price})
+                    total += qty * price
             return {"items": sorted(items, key=lambda i: i["name"]), "total_cents": total}
     
         def cart_update(self, u, b):
@@ -332,8 +429,9 @@ data:
                 raise ApiError(400, "Card number must have 16 digits")
             if not (len(cvv) == 3 and cvv.isdigit()):
                 raise ApiError(400, "CVV must be 3 digits")
-            if card == "4000000000000002":
+            if not PAYMENT_URL and card == "4000000000000002":
                 log(f"payment DECLINED for {u['_id']!r}")
+                METRICS.inc("payment_declined")
                 raise ApiError(402, "Payment declined by the (fake) bank")
             cart = self.cart(u)
             if not cart["items"]:
@@ -347,25 +445,67 @@ data:
                         mdb.products.update_one({"_id": pid}, {"$inc": {"stock": qty}})
                     raise ApiError(409, f"Not enough stock for: {i['name']}")
                 done.append((i["id"], i["qty"]))
+            payment = {"gateway": "local", "transaction_id": None}
+            if PAYMENT_URL:
+                try:
+                    payment = self.charge(u, card, cart["total_cents"])
+                except ApiError:
+                    for pid, qty in done:                     # give the stock back
+                        mdb.products.update_one({"_id": pid}, {"$inc": {"stock": qty}})
+                    raise
             seq = mdb.counters.find_one_and_update({"_id": "orders"}, {"$inc": {"seq": 1}},
                                                    upsert=True, return_document=ReturnDocument.AFTER)["seq"]
             order = {"_id": seq, "username": u["_id"], "total_cents": cart["total_cents"], "card_last4": card[-4:],
                      "status": "PAID", "served_by": HOSTNAME, "created": now(),
+                     "payment_gateway": payment.get("gateway"), "payment_txn": payment.get("transaction_id"),
                      "items": [{"product_id": i["id"], "name": i["name"], "qty": i["qty"],
                                 "price_cents": i["price_cents"]} for i in cart["items"]]}
             mdb.orders.insert_one(order)
             mdb.stock_log.insert_many([{"sku": i["sku"], "delta": -i["qty"], "reason": f"order #{seq}", "created": now()}
                                        for i in cart["items"]])
             mdb.carts.delete_one({"_id": u["_id"]})
-            log(f"order #{seq} PAID by {u['_id']!r} total={cart['total_cents'] / 100:.2f}")
+            log(f"order #{seq} PAID by {u['_id']!r} total={cart['total_cents'] / 100:.2f} via {payment.get('gateway')}")
+            METRICS.inc("orders")
+            METRICS.inc("order_amount_cents", cart["total_cents"])
             order["id"] = order.pop("_id")
             return self.reply(order, 201)
+    
+    
+    def _charge(self, u, card, amount):
+        """Ask the external payment gateway (Lab 10) to charge the card."""
+        body = json.dumps({"card": card, "amount_cents": amount, "customer": u["_id"]}).encode()
+        req = urllib.request.Request(PAYMENT_URL + "/charge", data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                res = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            try:
+                res = json.loads(e.read())
+            except ValueError:
+                res = {"approved": False, "reason": f"gateway HTTP {e.code}"}
+            if e.code >= 500:
+                METRICS.inc("payment_errors")
+                raise ApiError(503, f"Payment gateway error: {res.get('reason', e.code)}")
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            METRICS.inc("payment_errors")
+            log(f"payment gateway {PAYMENT_URL} unreachable: {e}")
+            raise ApiError(503, f"Payment gateway unreachable ({PAYMENT_URL})")
+        if not res.get("approved"):
+            METRICS.inc("payment_declined")
+            log(f"payment DECLINED by {res.get('gateway', PAYMENT_URL)} for {u['_id']!r}: {res.get('reason')}")
+            raise ApiError(402, f"Payment declined: {res.get('reason', 'unknown reason')}")
+        return res
+    
+    
+    Handler.charge = _charge
     
     
     def main():
         signal.signal(signal.SIGTERM, lambda *_: (log("SIGTERM received, shutting down"), sys.exit(0)))
         log(f"ShopStore backend v{APP_VERSION} (Python {platform.python_version()}, pymongo {pymongo.version})")
         log(f"MONGO_URI={MONGO_URI}")
+        log(f"PAYMENT_URL={PAYMENT_URL or '(local fake payments)'} FAULT_RATE={FAULT_RATE} FAULT_DELAY_MS={FAULT_DELAY_MS}")
         init_db()
         srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
         log(f"listening on port {PORT}")
@@ -402,12 +542,20 @@ spec:
         tier: backend
       annotations:
         # a change of the code => a new checksum => a new Pod template => a rolling update
-        checksum/code: 507f09ed788781522c20aaa1b7c9cc4d6137ace54fcb96e7b8ba132878d99e48
+        checksum/code: 63e7a18762c14fd5063998bae6d808673b9be612ca98632b71c62f4d61d7bd51
     spec:
+      
       initContainers:
       - name: install-deps
         image: python:3.13-slim
         command: ["pip", "install", "--no-cache-dir", "--target", "/deps", "pymongo>=4.6,<5"]
+        env:
+        - name: HOME                   # pip needs a writable HOME when not running as root
+          value: /tmp
+        resources:                     # also for init containers (Lab 15.3 admission policy)
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 256Mi}
+        
         volumeMounts:
         - name: deps
           mountPath: /deps
@@ -426,6 +574,12 @@ spec:
           value: "2.0"
         - name: MONGO_URI
           value: "mongodb://mongo-0.mongo.shopstore-db.svc.cluster.local:27017,mongo-1.mongo.shopstore-db.svc.cluster.local:27017,mongo-2.mongo.shopstore-db.svc.cluster.local:27017/?replicaSet=rs0"
+        - name: PAYMENT_URL
+          value: ""
+        - name: FAULT_RATE
+          value: "0"
+        - name: FAULT_DELAY_MS
+          value: "0"
         ports:
         - name: http
           containerPort: 8080
@@ -448,6 +602,7 @@ spec:
             port: http
           initialDelaySeconds: 10
           periodSeconds: 10
+        
         volumeMounts:
         - name: app-code
           mountPath: /app
@@ -455,7 +610,14 @@ spec:
         - name: deps
           mountPath: /deps
           readOnly: true
+        - name: promotions
+          mountPath: /promotions
+          readOnly: true
       volumes:
+      - name: promotions              # Lab 14 - discounts applied to the cart
+        configMap:
+          name: shopstore-promotions
+          optional: true
       - name: app-code
         configMap:
           name: shopstore-backend
@@ -516,6 +678,7 @@ spec:
         app: mongo-rs-init
     spec:
       restartPolicy: OnFailure
+      
       containers:
       - name: rs-init
         image: mongo:8.0
@@ -526,6 +689,7 @@ spec:
               fieldPath: metadata.namespace
         - name: REPLICAS
           value: "3"
+        
         command: ["bash", "-c"]
         args:
         - |
@@ -601,6 +765,7 @@ spec:
         tier: database
     spec:
       terminationGracePeriodSeconds: 30
+      
       containers:
       - name: mongo
         image: mongo:8.0
@@ -614,6 +779,7 @@ spec:
           requests:
             cpu: 100m
             memory: 256Mi
+        
         readinessProbe:
           exec:
             command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
@@ -667,6 +833,8 @@ data:
       SHOP_NAME     name shown in the banner               (default ShopStore)
       BANNER_COLOR  CSS colour of the banner               (default #16a085)
       APP_VERSION   version string shown in the footer     (default 2.0)
+      PROMOTIONS_FILE  JSON file written by the Promotion controller of Lab 14, re-read at
+                    every request (default /promotions/promotions.json; ignored if absent)
     """
     import html
     import json
@@ -687,6 +855,7 @@ data:
     SHOP_NAME = os.environ.get("SHOP_NAME", "ShopStore")
     BANNER_COLOR = os.environ.get("BANNER_COLOR", "#16a085")
     APP_VERSION = os.environ.get("APP_VERSION", "2.0")
+    PROMOTIONS_FILE = os.environ.get("PROMOTIONS_FILE", "/promotions/promotions.json")
     LOW_STOCK = 3
     HOSTNAME = socket.gethostname()
     STARTED = time.time()
@@ -707,6 +876,28 @@ data:
     
     def money(c):
         return f"€{c / 100:,.2f}"
+    
+    
+    def promotions():
+        """Active promotions published by the Lab 14 controller (a ConfigMap mounted as a file).
+        Format: {"promotions": [{"name", "title", "discountPercent", "gender", "category", "endDate"}]}"""
+        try:
+            with open(PROMOTIONS_FILE, encoding="utf-8") as f:
+                return json.load(f).get("promotions", [])
+        except (OSError, ValueError):
+            return []
+    
+    
+    def promo_for(product, promos):
+        best = None
+        for pr in promos:
+            if pr.get("gender") and pr["gender"] != product["gender"]:
+                continue
+            if pr.get("category") and pr["category"] != product["category"]:
+                continue
+            if not best or pr.get("discountPercent", 0) > best.get("discountPercent", 0):
+                best = pr
+        return best
     
     
     class BackendError(Exception):
@@ -808,6 +999,11 @@ data:
                    + '<a href="/orders">Orders</a><form method="post" action="/logout" style="margin:0"><button>Logout</button></form>'
                    if u else '<a href="/login">Login</a><a href="/register">Register</a>')
             fl = f'<div class="flash{" err" if self.q.get("err") else ""}">{esc(self.q["msg"])}</div>' if self.q.get("msg") else ""
+            for pr in self.promos:
+                scope = " ".join(x for x in (pr.get("gender"), pr.get("category")) if x) or "everything"
+                fl = (f'<div class="flash" style="background:#fde2e4;border-color:#f08a96">🏷️ <b>{esc(pr.get("title") or pr["name"])}</b>'
+                      f' - {pr.get("discountPercent")}% off {esc(scope)}'
+                      f'{" until " + esc(pr["endDate"]) if pr.get("endDate") else ""}</div>') + fl
             self.send(f"""<!doctype html><html><head><meta charset="utf-8"><title>{esc(title)} - {esc(SHOP_NAME)}</title>
     <style>{CSS.replace("BANNER", BANNER_COLOR)}</style></head><body>
     <header><a class="brand" href="/">🛍️ {esc(SHOP_NAME)}</a><a href="/shop/men">Men</a><a href="/shop/women">Women</a>
@@ -820,8 +1016,11 @@ data:
             s = p["stock"]
             st = ('<span class="out">Out of stock</span>' if s <= 0 else
                   f'<span class="low">Only {s} left!</span>' if s <= LOW_STOCK else f"{s} in stock")
+            pr = promo_for(p, self.promos)
+            price = (f'<s>{money(p["price_cents"])}</s> {money(p["price_cents"] * (100 - pr["discountPercent"]) // 100)}'
+                     f' <span class="low">-{pr["discountPercent"]}%</span>' if pr else money(p["price_cents"]))
             return f"""<div class="card"><div class="icon">{ICONS.get(p["category"], "👕")}</div>
-    <h3><a href="/product/{p["id"]}">{esc(p["name"])}</a></h3><div class="price">{money(p["price_cents"])}</div><div>{st}</div>
+    <h3><a href="/product/{p["id"]}">{esc(p["name"])}</a></h3><div class="price">{price}</div><div>{st}</div>
     <form method="post" action="/cart/add"><input type="hidden" name="product_id" value="{p["id"]}">
     <input type="number" name="qty" value="1" min="1" style="width:50px"><button {"disabled" if s <= 0 else ""}>Add to cart</button></form></div>"""
     
@@ -830,6 +1029,7 @@ data:
             url = urllib.parse.urlparse(self.path)
             self.q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             self.be_hosts = set()
+            self.promos = promotions()
             parts = [p for p in url.path.split("/") if p]
             if url.path == "/healthz":
                 return self.send("ok\n", ctype="text/plain")
@@ -1039,9 +1239,11 @@ spec:
       labels:
         app: shopstore
         tier: frontend
+        track: stable
       annotations:
-        checksum/code: 3bd02c203cc7f14563959a50841844fec758a6c88f3711fdbd351a3b6bf655e9
+        checksum/code: 1ce2d1c0f2686e7674b89a0532642f5d300c0b219f50515d8bdaa4e885d033f0
     spec:
+      
       containers:
       - name: frontend
         image: python:3.13-slim
@@ -1081,14 +1283,22 @@ spec:
             port: http
           initialDelaySeconds: 5
           periodSeconds: 10
+        
         volumeMounts:
         - name: app-code
           mountPath: /app
+          readOnly: true
+        - name: promotions
+          mountPath: /promotions
           readOnly: true
       volumes:
       - name: app-code
         configMap:
           name: shopstore-frontend
+      - name: promotions              # Lab 14 - absent until the Promotion controller creates it
+        configMap:
+          name: shopstore-promotions
+          optional: true
 ---
 # Source: shopstore/templates/fe-service.yaml
 apiVersion: v1

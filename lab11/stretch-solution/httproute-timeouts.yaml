@@ -1,0 +1,25 @@
+# Stretch 11.2-S1: a request timeout on the API route: the Gateway answers 504 if the backend
+# takes longer than 2s (try with --set backend.faultDelayMs=3000).
+# Check which features your controller supports: kubectl get gatewayclass traefik -o yaml (supportedFeatures)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+  namespace: shopstore-be
+spec:
+  parentRefs:
+  - name: shopstore-gw
+    namespace: shopstore-gw
+  hostnames:
+  - api.SHOP_DOMAIN
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api/products
+      method: GET
+    timeouts:
+      request: 2s
+    backendRefs:
+    - name: shopstore-be
+      port: 8080

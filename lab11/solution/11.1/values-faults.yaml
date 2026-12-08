@@ -1,0 +1,6 @@
+# Make the backend misbehave, to see it in the Linkerd dashboard:
+#   helm upgrade shopstore $CHART -n shopstore-fe --reset-then-reuse-values -f values-faults.yaml
+# Back to normal:  --set backend.faultRate=0 --set backend.faultDelayMs=0
+backend:
+  faultRate: "0.15"       # 15% of /api requests fail with HTTP 500
+  faultDelayMs: "150"     # +150 ms on every /api request

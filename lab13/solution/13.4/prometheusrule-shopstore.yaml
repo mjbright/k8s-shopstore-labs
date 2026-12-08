@@ -1,0 +1,54 @@
+# Business AND technical alerts for ShopStore, evaluated by Prometheus, sent to Alertmanager.
+# Expressions use max()/sum() because every backend Pod exposes the same stock gauges.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shopstore
+  namespace: shopstore-be
+  labels:
+    app: shopstore
+spec:
+  groups:
+  - name: shopstore.business
+    rules:
+    - alert: ShopStoreLowStock
+      expr: max by (sku, gender, category) (shopstore_product_stock) <= 2
+      for: 1m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Low stock for {{ $labels.sku }} ({{ $labels.gender }} {{ $labels.category }})"
+        description: "Only {{ $value }} item(s) left - reorder now (Stock page of the admin)."
+    - alert: ShopStoreOutOfStock
+      expr: max by (sku) (shopstore_product_stock) == 0
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "{{ $labels.sku }} is OUT OF STOCK"
+    - alert: ShopStoreManyDeclinedPayments
+      expr: sum(increase(shopstore_payment_declined_total[10m])) > 3
+      labels:
+        severity: warning
+      annotations:
+        summary: "{{ $value }} declined payments in the last 10 minutes"
+  - name: shopstore.technical
+    rules:
+    - record: shopstore:http_error_ratio:rate5m
+      expr: |
+        sum(rate(shopstore_http_requests_total{code=~"5.."}[5m]))
+          / clamp_min(sum(rate(shopstore_http_requests_total[5m])), 1e-9)
+    - alert: ShopStoreBackendErrors
+      expr: shopstore:http_error_ratio:rate5m > 0.05
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "{{ $value | humanizePercentage }} of the backend API requests fail"
+    - alert: ShopStoreBackendDown
+      expr: absent(up{namespace="shopstore-be"} == 1)
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "No backend Pod is being scraped successfully"

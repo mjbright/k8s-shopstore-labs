@@ -1,0 +1,27 @@
+# A READ-ONLY identity for Headlamp: a ServiceAccount bound to the built-in "view" ClusterRole
+# (read everything except Secrets, cluster-wide). Get a login token with:
+#   kubectl -n shopstore-ops create token headlamp-viewer --duration=8h
+# Compare with an admin token: what can't you do in the UI with this one?
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-ops
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: headlamp-viewer
+  namespace: shopstore-ops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shopstore-headlamp-viewer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: headlamp-viewer
+  namespace: shopstore-ops

@@ -20,9 +20,11 @@ spec:
       labels:
         app: shopstore
         tier: frontend
+        track: {{ .Values.frontend.track }}
       annotations:
         checksum/code: {{ .Files.Get "files/frontend.py" | sha256sum }}
     spec:
+      {{- include "shopstore.podSecurity" (dict "Values" .Values "uid" 1000) | nindent 6 }}
       containers:
       - name: frontend
         image: {{ .Values.images.python }}
@@ -57,11 +59,19 @@ spec:
             port: http
           initialDelaySeconds: 5
           periodSeconds: 10
+        {{- include "shopstore.containerSecurity" . | nindent 8 }}
         volumeMounts:
         - name: app-code
           mountPath: /app
+          readOnly: true
+        - name: promotions
+          mountPath: /promotions
           readOnly: true
       volumes:
       - name: app-code
         configMap:
           name: shopstore-frontend
+      - name: promotions              # Lab 14 - absent until the Promotion controller creates it
+        configMap:
+          name: {{ .Values.promotions.configMap }}
+          optional: true

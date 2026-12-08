@@ -1,0 +1,26 @@
+# Registers the webhook with the API server: "for CREATE/UPDATE of promotions.shop.example.com,
+# POST an AdmissionReview to https://promotion-webhook.shopstore-sec.svc:443/validate".
+# caBundle = the CA that signed the webhook's certificate (filled in by scripts/make-webhook-cert.sh).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: shopstore-promotion-policy
+webhooks:
+- name: promotions.shop.example.com
+  admissionReviewVersions: ["v1"]
+  sideEffects: None
+  failurePolicy: Fail                 # if the webhook is down, Promotions can't be created/changed
+  timeoutSeconds: 5
+  rules:
+  - apiGroups: ["shop.example.com"]
+    apiVersions: ["v1"]
+    operations: ["CREATE", "UPDATE"]
+    resources: ["promotions"]         # NOT promotions/status: the controller's updates are not checked
+    scope: Namespaced
+  clientConfig:
+    service:
+      name: promotion-webhook
+      namespace: shopstore-sec
+      path: /validate
+      port: 443
+    caBundle: CA_BUNDLE_PLACEHOLDER

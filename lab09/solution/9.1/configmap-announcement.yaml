@@ -1,0 +1,14 @@
+# A FILE for the application: mounted as a volume at /config, so /config/announcement.txt
+# exists in the container. The app re-reads it at every request, and the kubelet updates
+# mounted ConfigMap files after a change (within ~1 minute): edit it live!
+#   kubectl -n shopstore edit configmap shopstore-announcement
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-announcement
+  namespace: shopstore
+  labels:
+    app: shopstore
+data:
+  announcement.txt: |
+    Free delivery on all orders this week!

@@ -1,0 +1,99 @@
+# What a ShopStore developer may do in the APPLICATION Namespaces (frontend, backend):
+# manage workloads, read logs, exec/port-forward for debugging, manage ConfigMaps and Promotions...
+# but NOT read or change Secrets, NOT change RBAC, NOT touch quotas/limits.
+# (The built-in ClusterRole "edit" would allow Secrets: we write our own.)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shopstore-developer
+rules:
+- apiGroups: ["", "apps", "batch", "autoscaling"]
+  resources: ["pods", "services", "endpoints", "configmaps", "persistentvolumeclaims",
+              "deployments", "replicasets", "statefulsets", "jobs", "cronjobs", "horizontalpodautoscalers"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments/scale", "statefulsets/scale"]
+  verbs: ["get", "update", "patch"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["pods/exec", "pods/portforward"]
+  verbs: ["create"]
+- apiGroups: ["", "events.k8s.io"]
+  resources: ["events"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["shop.example.com"]
+  resources: ["promotions"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+# A ClusterRole is only a set of rules; a RoleBinding grants it IN ONE NAMESPACE.
+# Subject: the GROUP shop-developers (O= field of the certificate) - every member gets it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shop-developers
+  namespace: shopstore-fe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopstore-developer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: shop-developers
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shop-developers
+  namespace: shopstore-be
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopstore-developer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: shop-developers
+---
+# Read-only on the DATABASE tier (built-in "view": no Secrets, no exec)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shop-developers-view
+  namespace: shopstore-db
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: shop-developers
+---
+# Cluster-scoped read access they need for a comfortable kubectl: Namespaces and Nodes (read-only)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shopstore-cluster-reader
+rules:
+- apiGroups: [""]
+  resources: ["namespaces", "nodes"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shop-developers-cluster-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopstore-cluster-reader
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: shop-developers

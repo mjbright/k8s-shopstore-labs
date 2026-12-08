@@ -1,0 +1,9 @@
+# Same provisioner as the "local-path" class of Lab 7.5, but volumes are KEPT (with their data)
+# when their claim is deleted.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path-retain
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer

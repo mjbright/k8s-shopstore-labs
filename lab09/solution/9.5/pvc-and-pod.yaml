@@ -1,0 +1,35 @@
+# A dynamically provisioned volume: no PV to create, the provisioner makes one on demand.
+# With WaitForFirstConsumer the PVC stays Pending until the Pod is scheduled.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: scratch
+  namespace: shopstore
+  labels:
+    app: storage-test
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path-retain
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: storage-test
+  namespace: shopstore
+  labels:
+    app: storage-test
+spec:
+  containers:
+  - name: writer
+    image: busybox:1.36
+    command: ["sh", "-c", "date >> /data/hello.txt; cat /data/hello.txt; sleep 3600"]
+    volumeMounts:
+    - name: scratch
+      mountPath: /data
+  volumes:
+  - name: scratch
+    persistentVolumeClaim:
+      claimName: scratch

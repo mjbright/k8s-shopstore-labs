@@ -1,0 +1,17 @@
+# Stretch S2: internalTrafficPolicy: Local - Pods only reach backend Pods on THEIR OWN Node
+# (no cross-Node hop; but if the local Node has no backend Pod, the traffic is DROPPED).
+#   kubectl -n shopstore-be get pods -o wide        # where are the backend Pods?
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-be-local
+  namespace: shopstore-be
+spec:
+  internalTrafficPolicy: Local
+  selector:
+    app: shopstore
+    tier: backend
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http

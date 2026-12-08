@@ -1,0 +1,46 @@
+# The controller in the cluster: ONE replica (two would fight over the same objects -
+# real controllers use leader election, see the stretch goals).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: promotion-controller
+  namespace: shopstore-be
+  labels:
+    app: promotion-controller
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: promotion-controller
+  template:
+    metadata:
+      labels:
+        app: promotion-controller
+    spec:
+      serviceAccountName: promotion-controller
+      containers:
+      - name: controller
+        image: python:3.13-slim
+        command: ["python3", "/app/controller.py"]
+        env:
+        - name: WATCH_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: TARGET_CONFIGMAPS
+          value: shopstore-fe/shopstore-promotions,shopstore-be/shopstore-promotions
+        - name: RESYNC_SECONDS
+          value: "60"
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: code
+          mountPath: /app
+          readOnly: true
+      volumes:
+      - name: code
+        configMap:
+          name: promotion-controller-code

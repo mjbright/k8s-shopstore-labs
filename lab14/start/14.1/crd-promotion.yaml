@@ -1,0 +1,76 @@
+# Lab 14.1 - STARTING POINT (3 TODOs)
+# CustomResourceDefinition: teaches the API server a new resource type,
+#   /apis/shop.example.com/v1/namespaces/<ns>/promotions
+# - validation with an OpenAPI v3 schema (types, enum, min/max, pattern) and CEL rules
+# - a "status" sub-resource: spec (desired state, written by users) and status (observed state,
+#   written by the controller) are updated through different endpoints
+# - extra columns for kubectl get, a short name and a category
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: promotions.shop.example.com        # MUST be <plural>.<group>
+spec:
+  group: shop.example.com
+  scope: Namespaced
+  names:
+    plural: promotions
+    singular: promotion
+    kind: Promotion
+    shortNames: ["promo"]
+    # TODO: a category "shopstore", so that `kubectl get shopstore` lists Promotions
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    # TODO: additionalPrinterColumns - Discount, Gender, Category, State (from .status.state),
+    #       and Start / End / Message only with -o wide (priority: 1), then Age
+    #       kubectl explain crd.spec.versions.additionalPrinterColumns
+    schema:
+      openAPIV3Schema:
+        type: object
+        required: ["spec"]
+        properties:
+          spec:
+            type: object
+            required: ["title", "discountPercent", "startDate", "endDate"]
+            properties:
+              title:
+                type: string
+                maxLength: 60
+              discountPercent:
+                type: integer
+                minimum: 1
+                maximum: 90
+              gender:
+                type: string
+                enum: ["men", "women"]
+              category:
+                type: string
+                enum: ["trousers", "underpants", "shoes", "socks", "dresses", "skirts", "underwear"]
+              startDate:
+                type: string
+                pattern: '^\d{4}-\d{2}-\d{2}$'
+              endDate:
+                type: string
+                pattern: '^\d{4}-\d{2}-\d{2}$'
+              suspend:
+                type: boolean
+                default: false
+            # TODO: CEL rules (x-kubernetes-validations): endDate >= startDate,
+            #       and the category must exist for the gender
+          status:
+            type: object
+            properties:
+              state:
+                type: string
+              active:
+                type: boolean
+              message:
+                type: string
+              observedGeneration:
+                type: integer
+                format: int64
+              lastReconciled:
+                type: string

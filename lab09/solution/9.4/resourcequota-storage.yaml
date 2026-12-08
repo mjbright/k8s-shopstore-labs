@@ -1,0 +1,13 @@
+# Storage quota for the database tier: at most 3 PVCs and 3Gi requested in total,
+# and at most 3Gi from the StorageClass local-path specifically.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shopstore-db-storage
+  namespace: shopstore-db
+spec:
+  hard:
+    persistentvolumeclaims: "3"
+    requests.storage: 3Gi
+    local-path.storageclass.storage.k8s.io/requests.storage: 3Gi
+    local-path.storageclass.storage.k8s.io/persistentvolumeclaims: "3"

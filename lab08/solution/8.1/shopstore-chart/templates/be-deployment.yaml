@@ -22,10 +22,18 @@ spec:
         # a change of the code => a new checksum => a new Pod template => a rolling update
         checksum/code: {{ .Files.Get "files/backend.py" | sha256sum }}
     spec:
+      {{- include "shopstore.podSecurity" (dict "Values" .Values "uid" 1000) | nindent 6 }}
       initContainers:
       - name: install-deps
         image: {{ .Values.images.python }}
         command: ["pip", "install", "--no-cache-dir", "--target", "/deps", {{ .Values.backend.pymongo | quote }}]
+        env:
+        - name: HOME                   # pip needs a writable HOME when not running as root
+          value: /tmp
+        resources:                     # also for init containers (Lab 15.3 admission policy)
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 256Mi}
+        {{- include "shopstore.containerSecurity" . | nindent 8 }}
         volumeMounts:
         - name: deps
           mountPath: /deps
@@ -44,6 +52,12 @@ spec:
           value: {{ .Chart.AppVersion | quote }}
         - name: MONGO_URI
           value: {{ include "shopstore.mongoUri" . | quote }}
+        - name: PAYMENT_URL
+          value: {{ .Values.backend.paymentUrl | quote }}
+        - name: FAULT_RATE
+          value: {{ .Values.backend.faultRate | quote }}
+        - name: FAULT_DELAY_MS
+          value: {{ .Values.backend.faultDelayMs | quote }}
         ports:
         - name: http
           containerPort: 8080
@@ -61,6 +75,7 @@ spec:
             port: http
           initialDelaySeconds: 10
           periodSeconds: 10
+        {{- include "shopstore.containerSecurity" . | nindent 8 }}
         volumeMounts:
         - name: app-code
           mountPath: /app
@@ -68,7 +83,14 @@ spec:
         - name: deps
           mountPath: /deps
           readOnly: true
+        - name: promotions
+          mountPath: /promotions
+          readOnly: true
       volumes:
+      - name: promotions              # Lab 14 - discounts applied to the cart
+        configMap:
+          name: {{ .Values.promotions.configMap }}
+          optional: true
       - name: app-code
         configMap:
           name: shopstore-backend

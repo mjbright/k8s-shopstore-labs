@@ -1,0 +1,33 @@
+# The Gateway of Lab 11.2 with a second listener: HTTPS on Traefik's "websecure" entryPoint
+# (port 8443 in the Pod, NodePort 31443), terminating TLS with the certificate in Secret shop-tls.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shopstore-gw
+  namespace: shopstore-gw
+spec:
+  gatewayClassName: traefik
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 8000
+    allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchLabels:
+            shopstore-gateway: allowed
+  - name: https
+    protocol: HTTPS
+    port: 8443
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        name: shop-tls
+    allowedRoutes:
+      namespaces:
+        from: Selector
+        selector:
+          matchLabels:
+            shopstore-gateway: allowed

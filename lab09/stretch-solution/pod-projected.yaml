@@ -1,0 +1,40 @@
+# Stretch S3: a PROJECTED volume combines ConfigMap, Secret, downward API and a ServiceAccount
+# token in ONE directory.
+#   kubectl -n shopstore exec projected-demo -- sh -c 'ls -l /etc/shop; cat /etc/shop/*.txt /etc/shop/labels'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: projected-demo
+  namespace: shopstore
+  labels:
+    app: projected-demo
+    owner: lab9
+spec:
+  containers:
+  - name: demo
+    image: busybox:1.36
+    command: ["sleep", "infinity"]
+    volumeMounts:
+    - name: all-in-one
+      mountPath: /etc/shop
+      readOnly: true
+  volumes:
+  - name: all-in-one
+    projected:
+      sources:
+      - configMap:
+          name: shopstore-announcement
+      - secret:
+          name: shopstore-admin
+          items:
+          - key: ADMIN_PASSWORD
+            path: admin-password.txt
+            mode: 0400
+      - downwardAPI:
+          items:
+          - path: labels
+            fieldRef:
+              fieldPath: metadata.labels
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: 3600

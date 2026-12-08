@@ -21,6 +21,8 @@ data:
       SHOP_NAME     name shown in the banner               (default ShopStore)
       BANNER_COLOR  CSS colour of the banner               (default #16a085)
       APP_VERSION   version string shown in the footer     (default 2.0)
+      PROMOTIONS_FILE  JSON file written by the Promotion controller of Lab 14, re-read at
+                    every request (default /promotions/promotions.json; ignored if absent)
     """
     import html
     import json
@@ -41,6 +43,7 @@ data:
     SHOP_NAME = os.environ.get("SHOP_NAME", "ShopStore")
     BANNER_COLOR = os.environ.get("BANNER_COLOR", "#16a085")
     APP_VERSION = os.environ.get("APP_VERSION", "2.0")
+    PROMOTIONS_FILE = os.environ.get("PROMOTIONS_FILE", "/promotions/promotions.json")
     LOW_STOCK = 3
     HOSTNAME = socket.gethostname()
     STARTED = time.time()
@@ -61,6 +64,28 @@ data:
 
     def money(c):
         return f"€{c / 100:,.2f}"
+
+
+    def promotions():
+        """Active promotions published by the Lab 14 controller (a ConfigMap mounted as a file).
+        Format: {"promotions": [{"name", "title", "discountPercent", "gender", "category", "endDate"}]}"""
+        try:
+            with open(PROMOTIONS_FILE, encoding="utf-8") as f:
+                return json.load(f).get("promotions", [])
+        except (OSError, ValueError):
+            return []
+
+
+    def promo_for(product, promos):
+        best = None
+        for pr in promos:
+            if pr.get("gender") and pr["gender"] != product["gender"]:
+                continue
+            if pr.get("category") and pr["category"] != product["category"]:
+                continue
+            if not best or pr.get("discountPercent", 0) > best.get("discountPercent", 0):
+                best = pr
+        return best
 
 
     class BackendError(Exception):
@@ -162,6 +187,11 @@ data:
                    + '<a href="/orders">Orders</a><form method="post" action="/logout" style="margin:0"><button>Logout</button></form>'
                    if u else '<a href="/login">Login</a><a href="/register">Register</a>')
             fl = f'<div class="flash{" err" if self.q.get("err") else ""}">{esc(self.q["msg"])}</div>' if self.q.get("msg") else ""
+            for pr in self.promos:
+                scope = " ".join(x for x in (pr.get("gender"), pr.get("category")) if x) or "everything"
+                fl = (f'<div class="flash" style="background:#fde2e4;border-color:#f08a96">🏷️ <b>{esc(pr.get("title") or pr["name"])}</b>'
+                      f' - {pr.get("discountPercent")}% off {esc(scope)}'
+                      f'{" until " + esc(pr["endDate"]) if pr.get("endDate") else ""}</div>') + fl
             self.send(f"""<!doctype html><html><head><meta charset="utf-8"><title>{esc(title)} - {esc(SHOP_NAME)}</title>
     <style>{CSS.replace("BANNER", BANNER_COLOR)}</style></head><body>
     <header><a class="brand" href="/">🛍️ {esc(SHOP_NAME)}</a><a href="/shop/men">Men</a><a href="/shop/women">Women</a>
@@ -174,8 +204,11 @@ data:
             s = p["stock"]
             st = ('<span class="out">Out of stock</span>' if s <= 0 else
                   f'<span class="low">Only {s} left!</span>' if s <= LOW_STOCK else f"{s} in stock")
+            pr = promo_for(p, self.promos)
+            price = (f'<s>{money(p["price_cents"])}</s> {money(p["price_cents"] * (100 - pr["discountPercent"]) // 100)}'
+                     f' <span class="low">-{pr["discountPercent"]}%</span>' if pr else money(p["price_cents"]))
             return f"""<div class="card"><div class="icon">{ICONS.get(p["category"], "👕")}</div>
-    <h3><a href="/product/{p["id"]}">{esc(p["name"])}</a></h3><div class="price">{money(p["price_cents"])}</div><div>{st}</div>
+    <h3><a href="/product/{p["id"]}">{esc(p["name"])}</a></h3><div class="price">{price}</div><div>{st}</div>
     <form method="post" action="/cart/add"><input type="hidden" name="product_id" value="{p["id"]}">
     <input type="number" name="qty" value="1" min="1" style="width:50px"><button {"disabled" if s <= 0 else ""}>Add to cart</button></form></div>"""
 
@@ -184,6 +217,7 @@ data:
             url = urllib.parse.urlparse(self.path)
             self.q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             self.be_hosts = set()
+            self.promos = promotions()
             parts = [p for p in url.path.split("/") if p]
             if url.path == "/healthz":
                 return self.send("ok\n", ctype="text/plain")

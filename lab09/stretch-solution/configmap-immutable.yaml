@@ -1,0 +1,14 @@
+# Stretch S2: an immutable ConfigMap - any later change of `data` is rejected; you must
+# create a new one (e.g. shopstore-config-v2) and point the Deployment at it.
+# Immutable ConfigMaps/Secrets are not watched by the kubelets: less load on the API server.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-config-v2
+  namespace: shopstore
+immutable: true
+data:
+  SHOP_NAME: "ShopStore Lyon"
+  BANNER_COLOR: "#27ae60"
+  LOW_STOCK_THRESHOLD: "5"
+  APP_VERSION: "1.3-immutable"

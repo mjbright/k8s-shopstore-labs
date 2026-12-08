@@ -1,0 +1,15 @@
+# No storageClassName: the DEFAULT StorageClass (annotation
+# storageclass.kubernetes.io/is-default-class: "true") is used. Without a default class
+# this PVC stays Pending forever (it can only bind to a PV with no class).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: no-class
+  namespace: shopstore
+  labels:
+    app: storage-test
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 50Mi

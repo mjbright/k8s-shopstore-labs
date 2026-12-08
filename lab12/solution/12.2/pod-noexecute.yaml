@@ -1,0 +1,28 @@
+# NoExecute taints EVICT running Pods that don't tolerate them. A toleration with
+# tolerationSeconds keeps the Pod for that long, then evicts it anyway.
+#   kubectl taint node <worker> maintenance=now:NoExecute
+#   kubectl -n shopstore-sched get pods -o wide -w
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tolerates-60s
+  namespace: shopstore-sched
+  labels:
+    app: sched-demo
+spec:
+  nodeSelector:
+    shopstore/role: database          # start it on the worker
+  tolerations:
+  - key: dedicated                    # allowed on the dedicated worker...
+    operator: Equal
+    value: database
+    effect: NoSchedule
+  - key: maintenance                  # ...and survives a maintenance=*:NoExecute taint for 60s
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 60
+  containers:
+  - name: web
+    image: nginx:alpine
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}

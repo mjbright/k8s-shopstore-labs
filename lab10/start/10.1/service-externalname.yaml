@@ -1,0 +1,8 @@
+# Lab 10.1 - STARTING POINT     kubectl explain service.spec.externalName
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: shopstore-be
+spec:
+  # TODO: type ExternalName, pointing to the FULL DNS name of the payment-gateway Service

@@ -1,0 +1,35 @@
+# podAffinity: "run me on a Node where a ShopStore BACKEND Pod runs" (e.g. a local cache).
+# Pods of ANOTHER Namespace are matched with namespaceSelector (or namespaces: [...]).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-cache
+  namespace: shopstore-sched
+  labels:
+    app: sched-demo
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend-cache
+  template:
+    metadata:
+      labels:
+        app: backend-cache
+    spec:
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: shopstore
+                tier: backend
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: shopstore-be
+            topologyKey: kubernetes.io/hostname
+      containers:
+      - name: cache
+        image: redis:7-alpine
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}

@@ -1,0 +1,37 @@
+# Test Promotions for the webhook.
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: flash-sale-unapproved             # DENIED: 60% without approval
+  namespace: shopstore-be
+spec:
+  title: "Flash sale"
+  discountPercent: 60
+  startDate: "2026-12-01"
+  endDate: "2026-12-31"
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: flash-sale
+  namespace: shopstore-be
+  annotations:
+    shop.example.com/approved-by: "marketing-director"   # ALLOWED, with warnings
+spec:
+  title: "Flash sale"
+  discountPercent: 60
+  gender: women
+  category: skirts
+  startDate: "2026-12-01"
+  endDate: "2026-12-31"
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: forever-sale                      # DENIED: longer than 92 days
+  namespace: shopstore-be
+spec:
+  title: "Forever sale"
+  discountPercent: 5
+  startDate: "2026-01-01"
+  endDate: "2027-12-31"

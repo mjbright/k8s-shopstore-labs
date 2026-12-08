@@ -1,0 +1,15 @@
+# Cross-Namespace references must be ALLOWED by the owner of the target Namespace:
+# "HTTPRoutes of shopstore-fe may send traffic to Services of shopstore-fe-staging".
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-shop-route
+  namespace: shopstore-fe-staging
+spec:
+  from:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    namespace: shopstore-fe
+  to:
+  - group: ""
+    kind: Service

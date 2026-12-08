@@ -1,0 +1,15 @@
+# Lab 9.1 - STARTING POINT
+# Either complete this file, or create it imperatively and compare:
+#   kubectl -n shopstore create configmap shopstore-config \
+#       --from-literal=SHOP_NAME="ShopStore Paris" --from-literal=BANNER_COLOR="#2c3e50" \
+#       --from-literal=LOW_STOCK_THRESHOLD=5 --from-literal=APP_VERSION=1.2-configmap \
+#       --dry-run=client -o yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-config
+  namespace: shopstore
+data:
+  SHOP_NAME: "ShopStore Paris"
+  # TODO: BANNER_COLOR "#2c3e50", LOW_STOCK_THRESHOLD 5, APP_VERSION 1.2-configmap
+  #       (careful: every value of a ConfigMap must be a STRING - what happens with 5 unquoted?)

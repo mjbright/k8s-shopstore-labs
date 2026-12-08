@@ -21,6 +21,34 @@ spec:
         tier: database
     spec:
       terminationGracePeriodSeconds: 30
+      {{- include "shopstore.podSecurity" (dict "Values" .Values "uid" 999) | nindent 6 }}
+      {{- with .Values.database.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.database.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq .Values.database.antiAffinity "required" }}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: mongo
+            topologyKey: kubernetes.io/hostname
+      {{- else if eq .Values.database.antiAffinity "preferred" }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app: mongo
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
       containers:
       - name: mongo
         image: {{ .Values.images.mongo }}
@@ -30,6 +58,7 @@ spec:
           containerPort: 27017
         resources:
           {{- toYaml .Values.database.resources | nindent 10 }}
+        {{- include "shopstore.containerSecurity" . | nindent 8 }}
         readinessProbe:
           exec:
             command: ["mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]

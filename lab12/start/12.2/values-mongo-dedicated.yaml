@@ -1,0 +1,8 @@
+# Lab 12.2 - STARTING POINT: Helm values to dedicate the worker Node to MongoDB.
+# The worker has the taint  dedicated=database:NoSchedule  and the label  shopstore/role=database
+database:
+  antiAffinity: ""
+  tolerations:
+  # TODO: tolerate the taint dedicated=database:NoSchedule
+  nodeSelector:
+  # TODO: only Nodes labelled shopstore/role=database

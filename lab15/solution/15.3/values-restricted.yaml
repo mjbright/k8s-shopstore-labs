@@ -1,0 +1,4 @@
+# ShopStore Pods compliant with the Pod Security "restricted" profile:
+#   helm upgrade shopstore $CHART -n shopstore-fe --reset-then-reuse-values -f values-restricted.yaml
+security:
+  restricted: true

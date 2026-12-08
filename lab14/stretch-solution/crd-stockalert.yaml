@@ -1,0 +1,52 @@
+# Stretch S1: a second CRD in the same "shopstore" category:
+#   kubectl get shopstore -n shopstore-be      -> Promotions AND StockAlerts
+# A StockAlert says "warn me when <sku> goes below <threshold>". Extend the controller (or
+# write a second one) to set .status.triggered from the backend API (/api/products).
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: stockalerts.shop.example.com
+spec:
+  group: shop.example.com
+  scope: Namespaced
+  names:
+    plural: stockalerts
+    singular: stockalert
+    kind: StockAlert
+    shortNames: ["sa"]
+    categories: ["shopstore"]
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - {name: SKU, type: string, jsonPath: .spec.sku}
+    - {name: Threshold, type: integer, jsonPath: .spec.threshold}
+    - {name: Stock, type: integer, jsonPath: .status.stock}
+    - {name: Triggered, type: boolean, jsonPath: .status.triggered}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: ["sku", "threshold"]
+            properties:
+              sku: {type: string, pattern: '^[MW]-[A-Z]{2}-\d{3}$'}
+              threshold: {type: integer, minimum: 0}
+          status:
+            type: object
+            properties:
+              stock: {type: integer}
+              triggered: {type: boolean}
+---
+apiVersion: shop.example.com/v1
+kind: StockAlert
+metadata:
+  name: wrap-dress
+  namespace: shopstore-be
+spec:
+  sku: W-DR-003
+  threshold: 3

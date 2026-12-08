@@ -1,0 +1,13 @@
+# Dedicate the worker Node to the database:
+#  - a TOLERATION lets the MongoDB Pods run on the tainted Node (it does not attract them!)
+#  - a nodeSelector ATTRACTS them there (otherwise they could still run on the control plane)
+#   helm upgrade shopstore $CHART -n shopstore-fe --reset-then-reuse-values -f values-mongo-dedicated.yaml
+database:
+  antiAffinity: ""                  # 3 members on 1 Node: no anti-affinity possible
+  tolerations:
+  - key: dedicated
+    operator: Equal
+    value: database
+    effect: NoSchedule
+  nodeSelector:
+    shopstore/role: database

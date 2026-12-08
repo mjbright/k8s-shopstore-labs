@@ -1,0 +1,44 @@
+# kube-prometheus-stack, sized for a small 2-Node lab cluster.
+#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+#   helm install monitoring prometheus-community/kube-prometheus-stack -n monitoring --create-namespace \
+#        -f values-kube-prometheus-stack.yaml --timeout 10m
+grafana:
+  adminPassword: shopstore        # change me
+  service:
+    type: NodePort
+    nodePort: 31300
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard    # ConfigMaps with this label are loaded as dashboards
+      searchNamespace: ALL
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 31390
+  prometheusSpec:
+    retention: 2d
+    # pick up ServiceMonitors / PrometheusRules from ALL Namespaces, whatever their labels
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 100m, memory: 400Mi}
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 31393
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+# kubeadm control-plane components listen on 127.0.0.1 by default: these targets would be DOWN
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

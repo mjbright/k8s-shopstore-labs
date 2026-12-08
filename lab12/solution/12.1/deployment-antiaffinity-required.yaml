@@ -1,0 +1,32 @@
+# podAntiAffinity REQUIRED: "never 2 Pods with app=spread-demo on the same Node".
+# With 3 replicas and 2 Nodes, the 3rd Pod can never be scheduled -> Pending.
+# This is exactly what would happen to a 3-member MongoDB replica set with a hard anti-affinity.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spread-demo
+  namespace: shopstore-sched
+  labels:
+    app: sched-demo
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: spread-demo
+  template:
+    metadata:
+      labels:
+        app: spread-demo
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: spread-demo
+            topologyKey: kubernetes.io/hostname    # "same Node" = same value of this Node label
+      containers:
+      - name: web
+        image: nginx:alpine
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}

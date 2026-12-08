@@ -1,0 +1,11 @@
+# A StorageClass for STATICALLY created local volumes: "no-provisioner" means nobody creates
+# volumes on demand - an administrator creates the PersistentVolumes by hand.
+# WaitForFirstConsumer: do not bind a PVC to a PV until a Pod using it is SCHEDULED, so that the
+# scheduler can take the PV's nodeAffinity into account together with all other constraints.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: shopstore-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain

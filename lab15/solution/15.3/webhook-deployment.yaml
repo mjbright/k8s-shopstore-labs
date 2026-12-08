@@ -1,0 +1,72 @@
+# The Python validating webhook (src/webhook.py), served over HTTPS inside the cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-sec
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: promotion-webhook
+  namespace: shopstore-sec
+  labels:
+    app: promotion-webhook
+spec:
+  replicas: 2                      # the API server can't create Promotions if NO replica answers (failurePolicy: Fail)
+  selector:
+    matchLabels:
+      app: promotion-webhook
+  template:
+    metadata:
+      labels:
+        app: promotion-webhook
+    spec:
+      containers:
+      - name: webhook
+        image: python:3.13-slim
+        command: ["python3", "/app/webhook.py"]
+        env:
+        - name: PORT
+          value: "8443"
+        - name: MAX_UNAPPROVED
+          value: "50"
+        - name: MAX_DAYS
+          value: "92"
+        ports:
+        - name: https
+          containerPort: 8443
+        readinessProbe:
+          httpGet:
+            scheme: HTTPS
+            path: /healthz
+            port: https
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: code
+          mountPath: /app
+          readOnly: true
+        - name: tls
+          mountPath: /tls
+          readOnly: true
+      volumes:
+      - name: code
+        configMap:
+          name: promotion-webhook-code
+      - name: tls
+        secret:
+          secretName: promotion-webhook-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: promotion-webhook
+  namespace: shopstore-sec
+spec:
+  selector:
+    app: promotion-webhook
+  ports:
+  - name: https
+    port: 443
+    targetPort: https

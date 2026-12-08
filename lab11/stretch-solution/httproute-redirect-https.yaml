@@ -1,0 +1,22 @@
+# Stretch (after Lab 15.1): redirect plain HTTP to HTTPS on the shop host name.
+# Attach it to the "http" listener only, and change the sectionName of httproute-shop.yaml to
+# "https" (two routes for the same host on the same listener would conflict).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop-redirect
+  namespace: shopstore-fe
+spec:
+  parentRefs:
+  - name: shopstore-gw
+    namespace: shopstore-gw
+    sectionName: http
+  hostnames:
+  - shop.SHOP_DOMAIN
+  rules:
+  - filters:
+    - type: RequestRedirect
+      requestRedirect:
+        scheme: https
+        port: 31443
+        statusCode: 301

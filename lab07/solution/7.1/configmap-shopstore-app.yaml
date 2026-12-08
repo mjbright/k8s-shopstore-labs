@@ -31,6 +31,8 @@ data:
       APP_VERSION          version string shown in the footer  (default 1.0)
       ADMIN_PASSWORD       password of the 'admin' account     (default admin) - only used at first start
       LOW_STOCK_THRESHOLD  stock level flagged as "low"        (default 3)
+      ANNOUNCEMENT_FILE    text file shown as a banner on every page, RE-READ at each request
+                           (Lab 9: mount it from a ConfigMap and edit it live)  (default: none)
 
     Run it:   python3 shopstore.py          then browse to http://<host>:31000
     """
@@ -59,6 +61,7 @@ data:
     BANNER_COLOR = os.environ.get("BANNER_COLOR", "#2c3e50")
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
     LOW_STOCK = int(os.environ.get("LOW_STOCK_THRESHOLD", "3"))
+    ANNOUNCEMENT_FILE = os.environ.get("ANNOUNCEMENT_FILE", "")
     HOSTNAME = socket.gethostname()
     STARTED = time.time()
 
@@ -233,6 +236,9 @@ data:
                     + '<form method="post" action="/logout" style="margin:0"><button>Logout</button></form>'
                     if user else '<a href="/login">Login</a><a href="/register">Register</a>')
         fl = f'<div class="flash{" err" if error else ""}">{esc(flash)}</div>' if flash else ""
+        ann = announcement()
+        if ann:
+            fl = f'<div class="flash" style="background:#d1ecf1;border-color:#86cfda">📣 {esc(ann)}</div>' + fl
         return f"""<!doctype html><html><head><meta charset="utf-8"><title>{esc(title)} - {esc(SHOP_NAME)}</title>
     <style>{CSS.replace("BANNER", BANNER_COLOR)}</style></head><body>
     <header><a class="brand" href="/">🛍️ {esc(SHOP_NAME)}</a><a href="/shop/men">Men</a><a href="/shop/women">Women</a>
@@ -241,6 +247,17 @@ data:
     <footer>Served by <b>{esc(HOSTNAME)}</b> · ShopStore v{esc(APP_VERSION)} · Python {platform.python_version()}
      · DB <code>{esc(DB_PATH)}</code> · up {int(time.time() - STARTED)}s · <a href="/info">/info</a></footer>
     </body></html>"""
+
+
+    def announcement():
+        """Content of ANNOUNCEMENT_FILE (read at every request, so a ConfigMap update shows up live)."""
+        if not ANNOUNCEMENT_FILE:
+            return ""
+        try:
+            with open(ANNOUNCEMENT_FILE, encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
 
 
     def product_card(p):

@@ -1,0 +1,9 @@
+# Lab 10.1 - STARTING POINT: write the ClusterIP Service for the payment gateway yourself, or:
+#   kubectl -n shopstore-pay expose deploy payment-gateway --port 8080 --target-port http --dry-run=client -o yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-gateway
+  namespace: shopstore-pay
+spec:
+  # TODO

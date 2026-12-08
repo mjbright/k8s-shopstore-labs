@@ -1,0 +1,18 @@
+# nodeName: the Pod is written DIRECTLY onto a Node - the scheduler is bypassed entirely.
+# No check of resources, taints, cordon, affinity... The kubelet of that Node just runs it
+# (or rejects it, e.g. for lack of resources -> status OutOfcpu / OutOfmemory).
+# Apply with:  sed "s/NODE_NAME/<worker-node>/" pod-nodename.yaml | kubectl apply -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pinned-by-nodename
+  namespace: shopstore-sched
+  labels:
+    app: sched-demo
+spec:
+  nodeName: NODE_NAME
+  containers:
+  - name: web
+    image: nginx:alpine
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}

@@ -8,7 +8,7 @@ metadata:
     app: shopstore
     tier: frontend
 spec:
-  type: NodePort
+  type: {{ .Values.frontend.serviceType }}
   selector:
     app: shopstore
     tier: frontend
@@ -16,4 +16,6 @@ spec:
   - name: http
     port: 80
     targetPort: http
+    {{- if ne .Values.frontend.serviceType "ClusterIP" }}
     nodePort: {{ .Values.frontend.nodePort }}
+    {{- end }}

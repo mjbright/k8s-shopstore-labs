@@ -1,0 +1,33 @@
+# Lab 12.1 - STARTING POINT
+# nodeAffinity: expressive version of nodeSelector.
+#  - required...: a HARD rule (In / NotIn / Exists / DoesNotExist / Gt / Lt, ORed terms)
+#  - preferred...: a SOFT rule with a weight - the scheduler scores Nodes, but still schedules
+#    the Pod if no Node matches.
+# "IgnoredDuringExecution": changing Node labels later does NOT evict running Pods.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: affinity-demo
+  namespace: shopstore-sched
+  labels:
+    app: sched-demo
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: affinity-demo
+  template:
+    metadata:
+      labels:
+        app: affinity-demo
+    spec:
+      affinity:
+        nodeAffinity:
+          # TODO (required): Nodes whose label disktype is "ssd" OR "nvme"
+          # TODO (preferred, weight 80): Nodes with the label shopstore/zone=paris
+          #      kubectl explain deploy.spec.template.spec.affinity.nodeAffinity
+      containers:
+      - name: web
+        image: nginx:alpine
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}

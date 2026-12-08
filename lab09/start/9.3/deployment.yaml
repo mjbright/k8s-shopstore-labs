@@ -1,0 +1,69 @@
+# Lab 9.3 - STARTING POINT: replace the hostPath volume by the PVC, and drop what is no longer needed.
+# Lab 9.3: the Deployment of 9.1, with its data on a PersistentVolumeClaim instead of hostPath.
+# No nodeSelector any more: the PV's nodeAffinity tells the scheduler where the Pod must run.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      nodeSelector:                 # TODO: still needed?
+        shopstore-data: "true"
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        envFrom:
+        - configMapRef:
+            name: shopstore-config
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: ANNOUNCEMENT_FILE
+          value: /config/announcement.txt
+        - name: ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: shopstore-admin
+              key: ADMIN_PASSWORD
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: announcement
+          mountPath: /config
+          readOnly: true
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: announcement
+        configMap:
+          name: shopstore-announcement
+      - name: data
+        # TODO: use the PersistentVolumeClaim "shopstore-data" instead of this hostPath
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

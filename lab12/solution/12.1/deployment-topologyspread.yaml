@@ -1,0 +1,31 @@
+# topologySpreadConstraints: spread EVENLY - at most 1 Pod of difference (maxSkew) between Nodes.
+# 5 replicas on 2 Nodes -> 3 + 2. Unlike a hard anti-affinity, it allows several Pods per Node.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: even-spread
+  namespace: shopstore-sched
+  labels:
+    app: sched-demo
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app: even-spread
+  template:
+    metadata:
+      labels:
+        app: even-spread
+    spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: even-spread
+      containers:
+      - name: web
+        image: nginx:alpine
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}

@@ -1,0 +1,18 @@
+# The Linkerd dashboard through the Gateway: linkerd.<IP>.nip.io
+# (needs: kubectl label ns linkerd-viz shopstore-gateway=allowed, and the viz extension
+#  installed with --set dashboard.enforcedHostRegexp=".*")
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: linkerd-dashboard
+  namespace: linkerd-viz
+spec:
+  parentRefs:
+  - name: shopstore-gw
+    namespace: shopstore-gw
+  hostnames:
+  - linkerd.SHOP_DOMAIN
+  rules:
+  - backendRefs:
+    - name: web
+      port: 8084

@@ -1,0 +1,16 @@
+# Stretch 13.4-S2: a PodMonitor scrapes Pods directly (no Service needed).
+# The payment gateway has no /metrics yet: add one to app/payment/payment.py (counters
+# shopstore_payments_total{result="approved|declined"}), regenerate its ConfigMap, then apply this.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: payment-gateway
+  namespace: shopstore-pay
+spec:
+  selector:
+    matchLabels:
+      app: payment-gateway
+  podMetricsEndpoints:
+  - port: http
+    path: /metrics
+    interval: 15s

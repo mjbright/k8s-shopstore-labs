@@ -1,0 +1,32 @@
+# Lab 11.2 - STARTING POINT (1 TODO)
+# Production shop: shop.<IP>.nip.io
+#  - header "X-Env: staging"      -> the STAGING frontend of Lab 8.2 (other Namespace: needs a ReferenceGrant)
+#  - everything else              -> 90% stable / 10% canary (weights, whatever the number of Pods)
+# Apply with your IP:   sed "s/SHOP_DOMAIN/$PUBLIC_IP.nip.io/g" httproute-shop.yaml | kubectl apply -f -
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: shopstore-fe
+spec:
+  parentRefs:
+  - name: shopstore-gw
+    namespace: shopstore-gw
+    sectionName: http
+  hostnames:
+  - shop.SHOP_DOMAIN
+  rules:
+  - matches:
+    - headers:
+      - name: X-Env
+        value: staging
+    backendRefs:
+    - name: shopstore-fe
+      namespace: shopstore-fe-staging
+      port: 80
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    # TODO: 90% to the Service shopstore-fe-stable, 10% to shopstore-fe-canary (port 80)

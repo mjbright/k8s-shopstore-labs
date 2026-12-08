@@ -1,0 +1,49 @@
+# Sample Promotions. The last two are INVALID on purpose: read the API server's errors.
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: winter-sale
+  namespace: shopstore-be
+spec:
+  title: "Winter Sale"
+  discountPercent: 20
+  gender: women
+  category: dresses
+  startDate: "2026-01-01"
+  endDate: "2030-12-31"
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: socks-festival
+  namespace: shopstore-be
+spec:
+  title: "Socks festival"
+  discountPercent: 35
+  gender: men
+  category: socks
+  startDate: "2026-01-01"
+  endDate: "2030-12-31"
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: black-friday-2025
+  namespace: shopstore-be
+spec:
+  title: "Black Friday 2025"
+  discountPercent: 40
+  startDate: "2025-11-28"
+  endDate: "2025-12-01"
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: spring-2031
+  namespace: shopstore-be
+spec:
+  title: "Spring collection"
+  discountPercent: 10
+  gender: women
+  startDate: "2031-03-01"
+  endDate: "2031-03-31"

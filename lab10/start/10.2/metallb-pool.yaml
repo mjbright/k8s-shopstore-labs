@@ -1,0 +1,11 @@
+# Lab 10.2 - STARTING POINT       https://metallb.io/configuration/
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: shopstore-pool
+  namespace: metallb-system
+spec:
+  addresses:
+  - # TODO: a range of FREE IPs in the subnet of your Nodes, e.g. 10.0.0.240-10.0.0.250
+---
+# TODO: an L2Advertisement announcing the pool "shopstore-pool"

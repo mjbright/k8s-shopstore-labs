@@ -1,0 +1,70 @@
+# Session affinity demo: the MONOLITH (one SQLite DB per Pod, emptyDir) with 3 replicas.
+# Without affinity you bounce between 3 different "shops" (Lab 3.3). With
+# sessionAffinity: ClientIP, kube-proxy sends a given client IP to the same Pod (for 3h by default).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-affinity
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore-affinity
+  labels:
+    app: shopstore
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: SHOP_NAME
+          value: "ShopStore (affinity demo)"
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore
+  namespace: shopstore-affinity
+spec:
+  type: NodePort
+  selector:
+    app: shopstore
+  sessionAffinity: None              # step 1: None, step 2: ClientIP
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    nodePort: 31076

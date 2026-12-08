@@ -1,0 +1,38 @@
+# Stretch S4: the dump Job of Lab 6, adapted to the PVC. A ReadWriteOnce volume can be mounted
+# by several Pods... as long as they run on the SAME Node (which the PV's nodeAffinity ensures).
+# Compare with accessMode ReadWriteOncePod (only ONE Pod in the whole cluster).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: shopstore-dump-pvc
+  namespace: shopstore
+  labels:
+    app: shopstore-dump
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: shopstore-dump
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: dump
+        image: python:3.13-slim
+        command: ["python3", "/app/db_tool.py", "--db", "/data/shopstore.db", "stats"]
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        - name: data
+          mountPath: /data
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      - name: data
+        persistentVolumeClaim:
+          claimName: shopstore-data
+          readOnly: true

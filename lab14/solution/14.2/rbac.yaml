@@ -1,0 +1,62 @@
+# The controller's identity and rights - exactly what it needs, no more:
+#  - shopstore-be: read/watch Promotions, update their status, manage the promotions ConfigMap
+#  - shopstore-fe: manage the promotions ConfigMap
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: promotion-controller
+  namespace: shopstore-be
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: promotion-controller
+  namespace: shopstore-be
+rules:
+- apiGroups: ["shop.example.com"]
+  resources: ["promotions"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["shop.example.com"]
+  resources: ["promotions/status"]
+  verbs: ["get", "patch", "update"]
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: promotion-controller
+  namespace: shopstore-be
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: promotion-controller
+subjects:
+- kind: ServiceAccount
+  name: promotion-controller
+  namespace: shopstore-be
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: promotion-controller
+  namespace: shopstore-fe
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: promotion-controller
+  namespace: shopstore-fe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: promotion-controller
+subjects:
+- kind: ServiceAccount
+  name: promotion-controller
+  namespace: shopstore-be

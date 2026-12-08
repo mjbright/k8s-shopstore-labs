@@ -1,0 +1,22 @@
+# Lab 11.2 - STARTING POINT
+# The Gateway = the "load balancer" owned by the platform team, in its own Namespace.
+# Listener ports are Traefik's ENTRYPOINT ports (8000 = web), not the NodePorts.
+# Only Namespaces labelled shopstore-gateway=allowed may attach routes to it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-gw
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shopstore-gw
+  namespace: shopstore-gw
+spec:
+  gatewayClassName: traefik
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 8000
+    # TODO: allowedRoutes - only from Namespaces labelled shopstore-gateway=allowed
+    #       kubectl explain gateway.spec.listeners.allowedRoutes

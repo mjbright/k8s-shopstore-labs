@@ -1,0 +1,15 @@
+# Configuration of the monolith as key/value pairs -> injected as ENVIRONMENT VARIABLES
+# (envFrom). Environment variables are read once, at container start: a change of this
+# ConfigMap only reaches the application after the Pods are recreated.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shopstore-config
+  namespace: shopstore
+  labels:
+    app: shopstore
+data:
+  SHOP_NAME: "ShopStore Paris"
+  BANNER_COLOR: "#2c3e50"
+  LOW_STOCK_THRESHOLD: "5"
+  APP_VERSION: "1.2-configmap"

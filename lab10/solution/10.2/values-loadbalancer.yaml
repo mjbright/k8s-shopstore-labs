@@ -1,0 +1,3 @@
+# helm upgrade shopstore $LABS/lab08/solution/8.1/shopstore-chart -n shopstore-fe --reuse-values -f values-loadbalancer.yaml
+frontend:
+  serviceType: LoadBalancer

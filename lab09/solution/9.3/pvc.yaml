@@ -1,0 +1,15 @@
+# The application's REQUEST for storage: "1Gi, ReadWriteOnce, of class shopstore-local".
+# Kubernetes finds a matching PV (ours) and binds them 1:1.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shopstore-data
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: shopstore-local
+  resources:
+    requests:
+      storage: 1Gi

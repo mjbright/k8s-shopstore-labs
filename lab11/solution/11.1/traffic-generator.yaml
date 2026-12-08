@@ -1,0 +1,40 @@
+# "Shoppers": a few Pods browsing the shop through the frontend Service, so that the
+# dashboards have traffic to show (home page, categories, products -> frontend -> backend).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shopstore-load
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shoppers
+  namespace: shopstore-load
+  labels:
+    app: shoppers
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shoppers
+  template:
+    metadata:
+      labels:
+        app: shoppers
+    spec:
+      containers:
+      - name: browse
+        image: busybox:1.36
+        command: ["sh", "-c"]
+        args:
+        - |
+          FE=http://shopstore-fe.shopstore-fe.svc.cluster.local
+          while true; do
+            for p in / /shop/men /shop/women /shop/women/dresses /shop/men/shoes /product/3 /product/12; do
+              wget -q -O /dev/null "$FE$p" || echo "$(date +%T) error on $p"
+              sleep 0.3
+            done
+          done
+        resources:
+          requests: {cpu: 10m, memory: 8Mi}
+          limits: {cpu: 50m, memory: 16Mi}

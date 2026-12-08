@@ -1,0 +1,65 @@
+# Stretch S1: PriorityClasses and preemption.
+# 1. apply this file: "filler" Pods (low priority) reserve most of the cluster's CPU.
+# 2. scale the shop frontend (or create the "vip" Deployment below): the scheduler EVICTS
+#    low-priority Pods to make room for high-priority ones.
+#   kubectl -n shopstore-sched get pods -o wide -w
+#   kubectl get events -n shopstore-sched --field-selector reason=Preempted
+# Adjust the filler's CPU request / replicas to your Nodes (kubectl describe nodes | grep -A5 Allocated).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: shopstore-low
+value: 1000
+preemptionPolicy: Never          # low-priority Pods never preempt anything themselves
+description: "Batch / filler workloads - first to be preempted"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: shopstore-critical
+value: 100000
+description: "Customer-facing ShopStore Pods"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filler
+  namespace: shopstore-sched
+spec:
+  replicas: 6
+  selector:
+    matchLabels:
+      app: filler
+  template:
+    metadata:
+      labels:
+        app: filler
+    spec:
+      priorityClassName: shopstore-low
+      containers:
+      - name: pause
+        image: registry.k8s.io/pause:3.10
+        resources:
+          requests: {cpu: 500m, memory: 32Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vip
+  namespace: shopstore-sched
+spec:
+  replicas: 0                    # scale me up: kubectl -n shopstore-sched scale deploy vip --replicas=3
+  selector:
+    matchLabels:
+      app: vip
+  template:
+    metadata:
+      labels:
+        app: vip
+    spec:
+      priorityClassName: shopstore-critical
+      containers:
+      - name: pause
+        image: registry.k8s.io/pause:3.10
+        resources:
+          requests: {cpu: 500m, memory: 32Mi}

@@ -21,6 +21,8 @@ frontend:
   nodePort: 31075
   shopName: ShopStore
   bannerColor: "#16a085"
+  serviceType: NodePort        # Lab 10.2: LoadBalancer (with MetalLB)
+  track: stable                # Lab 10.4 / 11.2: label used to tell stable Pods from a canary
   resources:
     requests: {cpu: 50m, memory: 32Mi}
     limits: {cpu: 500m, memory: 128Mi}
@@ -34,6 +36,10 @@ frontend:
 backend:
   replicas: 2
   pymongo: "pymongo>=4.6,<5"
+  paymentUrl: ""               # Lab 10.1: e.g. http://payment:8080 (empty = local fake payments)
+  faultRate: "0"               # Lab 11.1: fraction of /api requests failing with HTTP 500
+  faultDelayMs: "0"            # Lab 11.1: extra latency on /api requests
+  serviceMonitor: false        # Lab 13.4: create a ServiceMonitor (needs the Prometheus Operator CRDs)
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {cpu: 500m, memory: 256Mi}
@@ -46,3 +52,14 @@ database:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 768Mi}
+  antiAffinity: ""             # Lab 12: "" | preferred | required  (spread members over Nodes)
+  nodeSelector: {}             # Lab 12
+  tolerations: []              # Lab 12
+
+# Lab 14: ConfigMap written by the Promotion controller, mounted (optional) in frontend + backend
+promotions:
+  configMap: shopstore-promotions
+
+# Lab 15.3: securityContexts compliant with the Pod Security "restricted" profile
+security:
+  restricted: false

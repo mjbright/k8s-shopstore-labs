@@ -1,0 +1,23 @@
+# Stretch 11.1-S2: Gateway API for the MESH ("GAMMA"): an HTTPRoute whose parent is a SERVICE.
+# Linkerd applies it to traffic sent to shopstore-be by meshed clients (the frontend):
+# 20% of the backend traffic goes to a second backend Deployment/Service "shopstore-be-v2"
+# that you create (e.g. a copy of the Deployment with FAULT_RATE=0.5 to see the effect).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: backend-split
+  namespace: shopstore-be
+spec:
+  parentRefs:
+  - group: ""
+    kind: Service
+    name: shopstore-be
+    port: 8080
+  rules:
+  - backendRefs:
+    - name: shopstore-be
+      port: 8080
+      weight: 80
+    - name: shopstore-be-v2
+      port: 8080
+      weight: 20

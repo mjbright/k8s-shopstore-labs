@@ -1,0 +1,60 @@
+# Lab 9.1 - STARTING POINT: complete the TODOs
+# The Lab 3.4 Deployment + configuration from ConfigMaps and a Secret:
+#  - envFrom: every key of shopstore-config becomes an environment variable
+#  - env.valueFrom.secretKeyRef: ONE key of the Secret
+#  - a ConfigMap mounted as files in /config (announcement.txt)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore
+  namespace: shopstore
+  labels:
+    app: shopstore
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shopstore
+  template:
+    metadata:
+      labels:
+        app: shopstore
+    spec:
+      nodeSelector:
+        shopstore-data: "true"
+      containers:
+      - name: shopstore
+        image: python:3.13-slim
+        command: ["python3", "/app/shopstore.py"]
+        # TODO: envFrom - all the keys of the ConfigMap "shopstore-config"
+        env:
+        - name: PORT
+          value: "8080"
+        - name: DB_PATH
+          value: /data/shopstore.db
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: ANNOUNCEMENT_FILE
+          value: /config/announcement.txt
+        # TODO: ADMIN_PASSWORD from the key ADMIN_PASSWORD of the Secret "shopstore-admin"
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+        # TODO: mount the volume "announcement" at /config (read-only)
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-app
+      # TODO: a volume "announcement" from the ConfigMap "shopstore-announcement"
+      - name: data
+        hostPath:
+          path: /opt/shopstore/data
+          type: DirectoryOrCreate

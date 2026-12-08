@@ -1,0 +1,8 @@
+# Lab 9.3 - STARTING POINT    kubectl explain pvc.spec
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shopstore-data
+  namespace: shopstore
+spec:
+  # TODO: ReadWriteOnce, 1Gi, StorageClass shopstore-local

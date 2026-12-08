@@ -1,0 +1,21 @@
+{{- if .Values.backend.serviceMonitor }}
+# Lab 13.4 - tells the Prometheus Operator to scrape /metrics of every backend Pod
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: shopstore-be
+  namespace: {{ include "shopstore.ns.backend" . }}
+  labels:
+    {{- include "shopstore.labels" . | nindent 4 }}
+    app: shopstore
+    tier: backend
+spec:
+  selector:
+    matchLabels:
+      app: shopstore
+      tier: backend
+  endpoints:
+  - port: http
+    path: /metrics
+    interval: 15s
+{{- end }}

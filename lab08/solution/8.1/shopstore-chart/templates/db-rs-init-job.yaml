@@ -23,6 +23,7 @@ spec:
         app: mongo-rs-init
     spec:
       restartPolicy: OnFailure
+      {{- include "shopstore.podSecurity" (dict "Values" .Values "uid" 999) | nindent 6 }}
       containers:
       - name: rs-init
         image: {{ .Values.images.mongo }}
@@ -33,6 +34,7 @@ spec:
               fieldPath: metadata.namespace
         - name: REPLICAS
           value: {{ .Values.database.replicas | quote }}
+        {{- include "shopstore.containerSecurity" . | nindent 8 }}
         command: ["bash", "-c"]
         args:
         - |

@@ -1,0 +1,35 @@
+# Each of these is REJECTED by the API server - by the schema or by a CEL rule.
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: too-generous
+  namespace: shopstore-be
+spec:
+  title: "Everything must go"
+  discountPercent: 95                # > maximum 90
+  startDate: "2026-01-01"
+  endDate: "2026-01-31"
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: time-travel
+  namespace: shopstore-be
+spec:
+  title: "Back to the future"
+  discountPercent: 10
+  startDate: "2026-12-31"
+  endDate: "2026-01-01"              # before startDate (CEL rule)
+---
+apiVersion: shop.example.com/v1
+kind: Promotion
+metadata:
+  name: men-dresses
+  namespace: shopstore-be
+spec:
+  title: "Dresses for men"
+  discountPercent: 10
+  gender: men
+  category: dresses                  # not a men's category (CEL rule)
+  startDate: "2026-01-01"
+  endDate: "2026-12-31"

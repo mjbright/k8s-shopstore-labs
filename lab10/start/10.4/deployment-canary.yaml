@@ -1,0 +1,60 @@
+# Lab 10.4 - STARTING POINT: which labels must the canary Pods have to receive traffic from
+# the shopstore-fe Service, while remaining distinguishable from the stable Pods? (TODOs)
+# A CANARY frontend: same app/tier labels as the Helm-managed frontend, so the existing
+# shopstore-fe Service sends it ~1/3 of the traffic (1 canary Pod vs 2 stable Pods).
+# Its own label track=canary (the chart's Pods have track=stable) lets us tell them apart.
+# It reuses the ConfigMap "shopstore-frontend" created by the Helm chart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shopstore-fe-canary
+  namespace: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend
+    track: canary
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      # TODO
+  template:
+    metadata:
+      labels:
+        # TODO
+    spec:
+      containers:
+      - name: frontend
+        image: python:3.14-slim          # the "new version" we are testing
+        command: ["python3", "/app/frontend.py"]
+        env:
+        - name: PORT
+          value: "8080"
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: BACKEND_URL
+          value: http://shopstore-be.shopstore-be.svc.cluster.local:8080
+        - name: SHOP_NAME
+          value: "ShopStore (canary)"
+        - name: BANNER_COLOR
+          value: "#8e44ad"
+        - name: APP_VERSION
+          value: "2.1-canary"
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {cpu: 500m, memory: 128Mi}
+        volumeMounts:
+        - name: app-code
+          mountPath: /app
+          readOnly: true
+      volumes:
+      - name: app-code
+        configMap:
+          name: shopstore-frontend

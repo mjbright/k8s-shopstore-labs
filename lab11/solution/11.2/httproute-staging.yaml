@@ -1,0 +1,16 @@
+# Staging shop on its own host name: staging.<IP>.nip.io (route in the staging Namespace itself)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop-staging
+  namespace: shopstore-fe-staging
+spec:
+  parentRefs:
+  - name: shopstore-gw
+    namespace: shopstore-gw
+  hostnames:
+  - staging.SHOP_DOMAIN
+  rules:
+  - backendRefs:
+    - name: shopstore-fe
+      port: 80

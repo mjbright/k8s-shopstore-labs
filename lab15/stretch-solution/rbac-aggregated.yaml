@@ -1,0 +1,14 @@
+# Stretch 15.2-S2: RBAC AGGREGATION - add rights to the built-in roles "edit"/"view" for
+# our CRD, so that everyone with "view" can read Promotions (the CRD isn't covered otherwise).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shopstore-promotions-view
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+- apiGroups: ["shop.example.com"]
+  resources: ["promotions", "stockalerts"]
+  verbs: ["get", "list", "watch"]

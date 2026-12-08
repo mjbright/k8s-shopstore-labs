@@ -1,0 +1,16 @@
+# ExternalName: NO virtual IP, NO endpoints - only a DNS CNAME record:
+#   payment.shopstore-be.svc.cluster.local  ->  payment-gateway.shopstore-pay.svc.cluster.local
+# The backend just calls http://payment:8080. Switching to a real, external provider later
+# means changing this one object (externalName: api.realpay.example), not the application.
+# NB: the PORT is not translated (it's only DNS) - the backend must use the target's port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: shopstore-be
+  labels:
+    app: shopstore
+    tier: backend
+spec:
+  type: ExternalName
+  externalName: payment-gateway.shopstore-pay.svc.cluster.local

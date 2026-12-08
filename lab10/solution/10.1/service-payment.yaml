@@ -1,0 +1,17 @@
+# A plain ClusterIP Service: a stable virtual IP + DNS name inside the cluster,
+#   payment-gateway.shopstore-pay.svc.cluster.local:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-gateway
+  namespace: shopstore-pay
+  labels:
+    app: payment-gateway
+spec:
+  type: ClusterIP
+  selector:
+    app: payment-gateway
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http

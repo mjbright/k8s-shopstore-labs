@@ -1,0 +1,17 @@
+# Lab 9.2 - STARTING POINT: complete the TODOs.   kubectl explain pv.spec.local / pv.spec.nodeAffinity
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: shopstore-data-pv
+  labels:
+    app: shopstore
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: ["ReadWriteOnce"]
+  # TODO: keep the volume (and its data) when its claim is deleted
+  storageClassName: shopstore-local
+  local:
+    path: /opt/shopstore/pv/shopstore-data
+  # TODO: nodeAffinity - only the Node(s) labelled shopstore-data=true
+  #       (the API server REJECTS a local PV without nodeAffinity: try it first!)

@@ -1,0 +1,37 @@
+# One Service per track. Used in Lab 11.2 for a WEIGHTED canary (90% stable / 10% canary),
+# independent of the number of Pods of each version.
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-fe-stable
+  namespace: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend
+spec:
+  selector:
+    app: shopstore
+    tier: frontend
+    track: stable
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shopstore-fe-canary
+  namespace: shopstore-fe
+  labels:
+    app: shopstore
+    tier: frontend
+spec:
+  selector:
+    app: shopstore
+    tier: frontend
+    track: canary
+  ports:
+  - name: http
+    port: 80
+    targetPort: http

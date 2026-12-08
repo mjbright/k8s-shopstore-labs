@@ -1,0 +1,22 @@
+# Traefik as a Gateway API implementation (Helm chart traefik/traefik).
+#   helm install traefik traefik/traefik -n traefik --create-namespace -f values-traefik.yaml
+providers:
+  kubernetesGateway:
+    enabled: true            # watch GatewayClass / Gateway / HTTPRoute objects
+  kubernetesIngress:
+    enabled: false           # we don't use Ingress objects
+gatewayClass:
+  enabled: true              # create the GatewayClass "traefik"
+  name: traefik
+gateway:
+  enabled: false             # we create our own Gateway (shopstore-gw)
+service:
+  type: NodePort
+ports:
+  web:                       # entryPoint "web": port 8000 in the Pod
+    nodePort: 31080
+  websecure:                 # entryPoint "websecure": port 8443 in the Pod (Lab 15.1)
+    nodePort: 31443
+logs:
+  access:
+    enabled: true

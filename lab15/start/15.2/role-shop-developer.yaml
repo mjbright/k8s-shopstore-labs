@@ -1,0 +1,33 @@
+# Lab 15.2 - STARTING POINT
+# Grant the GROUP "shop-developers":
+#   - in shopstore-fe and shopstore-be: the ClusterRole shopstore-developer below (complete its TODOs)
+#   - in shopstore-db: the built-in ClusterRole "view"
+# Look at the built-in roles first:  kubectl describe clusterrole edit view | less
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shopstore-developer
+rules:
+- apiGroups: ["", "apps", "batch", "autoscaling"]
+  resources: ["pods", "services", "endpoints", "configmaps", "persistentvolumeclaims",
+              "deployments", "replicasets", "statefulsets", "jobs", "cronjobs", "horizontalpodautoscalers"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# TODO: read Pod logs (sub-resource pods/log, verb get)
+# TODO: exec into Pods and port-forward (sub-resources pods/exec, pods/portforward, verb create)
+# TODO: manage Promotions (group shop.example.com) - Lab 14
+# (and NOT secrets!)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: shop-developers
+  namespace: shopstore-fe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shopstore-developer
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: shop-developers
+# TODO: the same RoleBinding in shopstore-be, and a RoleBinding to "view" in shopstore-db

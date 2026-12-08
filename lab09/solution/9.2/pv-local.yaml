@@ -1,0 +1,29 @@
+# A PersistentVolume of type "local": a directory (or disk) of ONE Node.
+# - nodeAffinity is MANDATORY for local volumes: Pods using this PV can only run on that Node.
+#   This is the honest version of Lab 3.4's hostPath + nodeSelector: the constraint now belongs
+#   to the STORAGE, and the scheduler knows about it.
+# - Retain: when the claim is deleted, the PV (and the data) is kept for an administrator.
+# - The directory must exist before a Pod uses it (local volumes are never created for you):
+#     sudo mkdir -p /opt/shopstore/pv/shopstore-data        (on the Node labelled shopstore-data=true)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: shopstore-data-pv
+  labels:
+    app: shopstore
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: shopstore-local
+  volumeMode: Filesystem
+  local:
+    path: /opt/shopstore/pv/shopstore-data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: shopstore-data
+          operator: In
+          values: ["true"]
